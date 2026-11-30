@@ -32,6 +32,10 @@ import {
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerErrorHaptic,
+  triggerSelectionHaptic,
+} from '@/presentation/utils/haptics';
 import { isValidImageUrl, PRODUCT_CATEGORIES } from '@/shared';
 
 import { CustomButton } from './CustomButton';
@@ -102,6 +106,7 @@ function ProductFormContent({
     editingProduct?.category ?? PRODUCT_CATEGORIES[0]
   );
   const [imageUrl, setImageUrl] = useState(editingProduct?.imageUrl ?? '');
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [isActive, setIsActive] = useState(editingProduct?.isActive ?? true);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -112,11 +117,13 @@ function ProductFormContent({
     const parsedStock = Number.parseInt(stockText.trim(), 10);
 
     if (name.trim().length < 2) {
+      triggerErrorHaptic();
       setFormError('Ingresa un nombre válido (mínimo 2 caracteres).');
       return;
     }
 
     if (description.trim().length < 5) {
+      triggerErrorHaptic();
       setFormError('Ingresa una descripción de al menos 5 caracteres.');
       return;
     }
@@ -126,6 +133,7 @@ function ProductFormContent({
       !Number.isFinite(parsedPrice) ||
       parsedPrice < 0
     ) {
+      triggerErrorHaptic();
       setFormError('Ingresa un precio numérico válido mayor o igual a 0.');
       return;
     }
@@ -135,12 +143,14 @@ function ProductFormContent({
       Number.isNaN(parsedStock) ||
       parsedStock < 0
     ) {
+      triggerErrorHaptic();
       setFormError('Ingresa un stock entero mayor o igual a 0.');
       return;
     }
 
     const trimmedUrl = imageUrl.trim();
     if (trimmedUrl.length > 0 && !isValidImageUrl(trimmedUrl)) {
+      triggerErrorHaptic();
       setFormError('La URL de imagen debe iniciar con http:// o https://.');
       return;
     }
@@ -158,6 +168,7 @@ function ProductFormContent({
       });
       onClose();
     } catch (err) {
+      triggerErrorHaptic();
       const message =
         err instanceof DomainError
           ? err.message
@@ -166,7 +177,7 @@ function ProductFormContent({
     }
   };
 
-  const hasPreview = isValidImageUrl(imageUrl);
+  const hasPreview = isValidImageUrl(imageUrl) && !previewFailed;
 
   return (
     <KeyboardAvoidingView
@@ -181,19 +192,23 @@ function ProductFormContent({
       >
         <View style={styles.headerCopy}>
           <Text style={styles.headerTitle}>
-            {isEditing ? 'Editar producto' : 'Nuevo producto'}
+            {isEditing ? 'Editar artículo' : 'Publicar artículo'}
           </Text>
           <Text style={styles.headerSubtitle}>
             {isEditing
-              ? 'Actualiza los detalles visibles en el catálogo.'
-              : 'Publica un producto en el catálogo de MarketChat.'}
+              ? 'Actualiza los detalles que verán tus clientes al consultar.'
+              : 'Agrega una pieza a tu vitrina para recibir consultas en vivo.'}
           </Text>
         </View>
 
         <Pressable
           onPress={onClose}
           hitSlop={10}
-          style={styles.closeBtn}
+          style={({ pressed }) => [
+            styles.closeBtn,
+            pressed ? styles.closeBtnPressed : undefined,
+          ]}
+          accessibilityRole="button"
           accessibilityLabel="Cerrar formulario"
         >
           <X size={20} color={colors.inkPrimary} />
@@ -216,12 +231,15 @@ function ProductFormContent({
               style={styles.previewImage}
               contentFit="cover"
               transition={200}
+              onError={() => setPreviewFailed(true)}
             />
           ) : (
             <View style={styles.previewPlaceholder}>
-              <Package size={32} color={colors.vendorAccent} />
+              <Package size={30} color={colors.inkMuted} strokeWidth={1.6} />
               <Text style={styles.previewHint}>
-                Vista previa de imagen del producto
+                {previewFailed
+                  ? 'No se pudo cargar la imagen desde esa URL'
+                  : 'Vista previa fotográfica del producto'}
               </Text>
             </View>
           )}
@@ -230,13 +248,15 @@ function ProductFormContent({
         {formError ? (
           <View style={styles.errorBanner}>
             <AlertCircle size={18} color={colors.danger} />
-            <Text style={styles.errorText}>{formError}</Text>
+            <Text selectable style={styles.errorText}>
+              {formError}
+            </Text>
           </View>
         ) : null}
 
         <CustomInput
-          label="Nombre del producto"
-          placeholder="Ej. Audífonos Studio ANC Pro"
+          label="Nombre del artículo"
+          placeholder="Ej. Lámpara de Mesa en Cerámica Cruda"
           value={name}
           onChangeText={(val) => {
             if (formError) setFormError(null);
@@ -246,8 +266,8 @@ function ProductFormContent({
         />
 
         <CustomInput
-          label="Descripción"
-          placeholder="Describe características, estado, garantía o detalles clave..."
+          label="Descripción editorial"
+          placeholder="Materiales, dimensiones, disponibilidad de entrega o personalización..."
           value={description}
           onChangeText={(val) => {
             if (formError) setFormError(null);
@@ -277,7 +297,7 @@ function ProductFormContent({
 
           <View style={styles.col}>
             <CustomInput
-              label="Stock disponible"
+              label="Unidades disponibles"
               placeholder="1"
               keyboardType="number-pad"
               value={stockText}
@@ -293,7 +313,7 @@ function ProductFormContent({
         <View style={styles.categorySection}>
           <CustomInput
             label="Categoría"
-            placeholder="Ej. Audio, Tecnología, Hogar..."
+            placeholder="Ej. Hogar, Accesorios, Audio..."
             value={category}
             onChangeText={(val) => {
               if (formError) setFormError(null);
@@ -312,11 +332,16 @@ function ProductFormContent({
               return (
                 <Pressable
                   key={item}
-                  onPress={() => setCategory(item)}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setCategory(item);
+                  }}
                   style={[
                     styles.chip,
                     selected ? styles.chipActive : undefined,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
                 >
                   <Text
                     style={[
@@ -333,7 +358,7 @@ function ProductFormContent({
         </View>
 
         <CustomInput
-          label="URL de imagen (opcional)"
+          label="URL de fotografía (opcional)"
           placeholder="https://images.unsplash.com/..."
           autoCapitalize="none"
           autoCorrect={false}
@@ -341,6 +366,7 @@ function ProductFormContent({
           value={imageUrl}
           onChangeText={(val) => {
             if (formError) setFormError(null);
+            if (previewFailed) setPreviewFailed(false);
             setImageUrl(val);
           }}
           leftIcon={<ImageIcon size={18} color={colors.inkMuted} />}
@@ -348,27 +374,31 @@ function ProductFormContent({
 
         <View style={styles.switchCard}>
           <View style={styles.switchCopy}>
-            <Text style={styles.switchTitle}>Producto visible en catálogo</Text>
+            <Text style={styles.switchTitle}>Visible en vitrina</Text>
             <Text style={styles.switchSub}>
-              Si lo pausas, los clientes no lo verán hasta que vuelvas a
-              activarlo.
+              {isActive
+                ? 'Los clientes pueden verlo e iniciar consultas en vivo.'
+                : 'Oculto temporalmente del catálogo público.'}
             </Text>
           </View>
           <Switch
             value={isActive}
-            onValueChange={setIsActive}
+            onValueChange={(next) => {
+              triggerSelectionHaptic();
+              setIsActive(next);
+            }}
             trackColor={{
               false: colors.border,
-              true: colors.vendorAccent,
+              true: colors.primary,
             }}
-            thumbColor={colors.inkInverse}
+            thumbColor={colors.surfaceElevated}
           />
         </View>
 
         <View style={styles.footerActions}>
           <CustomButton
             title={isEditing ? 'Guardar cambios' : 'Publicar producto'}
-            variant="vendor"
+            variant="primary"
             size="lg"
             loading={submitting}
             onPress={() => void handleSave()}
@@ -401,10 +431,11 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderBottomColor: colors.border,
   },
   headerCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   headerTitle: {
@@ -416,24 +447,31 @@ const styles = StyleSheet.create({
     color: colors.inkSecondary,
   },
   closeBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  closeBtnPressed: {
+    opacity: 0.72,
   },
   content: {
     padding: spacing.lg,
     gap: spacing.md,
   },
   previewBox: {
-    height: 156,
+    height: 176,
     borderRadius: radii.lg,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
   },
   previewImage: {
     width: '100%',
@@ -444,19 +482,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.vendorSoft,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surfaceMuted,
   },
   previewHint: {
     ...typography.caption,
-    color: colors.vendorAccent,
+    color: colors.inkMuted,
+    textAlign: 'center',
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   errorText: {
     flex: 1,
@@ -464,7 +507,7 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   multilineInput: {
-    minHeight: 78,
+    minHeight: 82,
     paddingTop: spacing.xs,
   },
   rowTwoCols: {
@@ -473,34 +516,36 @@ const styles = StyleSheet.create({
   },
   col: {
     flex: 1,
+    minWidth: 0,
   },
   categorySection: {
     gap: spacing.xs,
   },
   categoryChips: {
     gap: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: 4,
   },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   chipActive: {
-    backgroundColor: colors.vendorAccent,
-    borderColor: colors.vendorAccent,
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   chipText: {
-    ...typography.caption,
+    ...typography.micro,
     fontSize: 12,
     color: colors.inkSecondary,
-    fontWeight: '600',
   },
   chipTextActive: {
-    color: colors.inkInverse,
+    color: colors.inkOnAccent,
   },
   switchCard: {
     flexDirection: 'row',
@@ -509,24 +554,23 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     backgroundColor: colors.surface,
     borderRadius: radii.md,
+    borderCurve: 'continuous',
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
   },
   switchCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   switchTitle: {
-    ...typography.bodyMedium,
-    fontSize: 14,
+    ...typography.bodySemiBold,
     color: colors.inkPrimary,
   },
   switchSub: {
     ...typography.micro,
     color: colors.inkSecondary,
-    fontWeight: '400',
-    lineHeight: 16,
   },
   footerActions: {
     gap: spacing.sm,

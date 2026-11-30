@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   AlertCircle,
   CheckCircle2,
@@ -31,12 +30,15 @@ import {
 import { useAuth, useVendorManagement } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerErrorHaptic,
+  triggerSuccessHaptic,
+} from '@/presentation/utils/haptics';
 import { getInitials } from '@/shared';
 
 interface VendorProfileScreenProps {
@@ -71,22 +73,19 @@ export function VendorProfileScreen({
         email,
         password,
       });
+      triggerSuccessHaptic();
       setFullName('');
       setEmail('');
       setPassword('');
     } catch {
-      // Error feedback is handled cleanly by useVendorManagement
+      triggerErrorHaptic();
     }
   };
 
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={gradients.vendor}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.header, { paddingTop: insets.top + spacing.md }]}
-      >
+      {/* Editorial Warm Profile Header */}
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.profileHeaderRow}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
@@ -99,29 +98,33 @@ export function VendorProfileScreen({
               <Text style={styles.profileName} numberOfLines={1}>
                 {user?.fullName ?? 'Vendedor'}
               </Text>
-              <RoleBadge role="vendor" compact />
+              <RoleBadge role="vendor" compact tone="solid" />
             </View>
-            <Text style={styles.profileEmail} numberOfLines={1}>
+            <Text selectable style={styles.profileEmail} numberOfLines={1}>
               {user?.email ?? ''}
             </Text>
           </View>
         </View>
 
-        <View style={styles.metricsRow}>
-          <View style={styles.metricCard}>
+        <View style={styles.metricsStrip}>
+          <View style={styles.metricCell}>
             <Text style={styles.metricValue}>{productsCount}</Text>
-            <Text style={styles.metricLabel}>Productos</Text>
+            <Text style={styles.metricLabel}>Artículos</Text>
           </View>
-          <View style={styles.metricCard}>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
             <Text style={styles.metricValue}>{conversationsCount}</Text>
             <Text style={styles.metricLabel}>Consultas</Text>
           </View>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{vendors.length}</Text>
-            <Text style={styles.metricLabel}>Vendedores</Text>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
+            <Text style={[styles.metricValue, styles.metricValueAccent]}>
+              {vendors.length}
+            </Text>
+            <Text style={styles.metricLabel}>Equipo</Text>
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -133,10 +136,10 @@ export function VendorProfileScreen({
           showsVerticalScrollIndicator={false}
         >
           {/* Private Vendor Creation Card */}
-          <View style={[styles.card, shadows.md]}>
+          <View style={[styles.card, shadows.sm]}>
             <View style={styles.cardTitleRow}>
               <View style={styles.sectionIconBox}>
-                <UserPlus size={20} color={colors.vendorAccent} />
+                <UserPlus size={20} color={colors.primaryInk} />
               </View>
               <View style={styles.cardTitleCopy}>
                 <Text style={styles.cardTitle}>Crear cuenta de vendedor</Text>
@@ -148,7 +151,7 @@ export function VendorProfileScreen({
             </View>
 
             <View style={styles.securityNote}>
-              <ShieldCheck size={16} color={colors.vendorAccent} />
+              <ShieldCheck size={16} color={colors.primaryInk} />
               <Text style={styles.securityNoteText}>
                 El registro público solo crea clientes. Esta sección es el único
                 punto habilitado para dar de alta nuevos vendedores.
@@ -157,15 +160,19 @@ export function VendorProfileScreen({
 
             {successMessage ? (
               <View style={styles.successBanner}>
-                <CheckCircle2 size={18} color={colors.vendorAccent} />
-                <Text style={styles.successText}>{successMessage}</Text>
+                <CheckCircle2 size={18} color={colors.primaryInk} />
+                <Text selectable style={styles.successText}>
+                  {successMessage}
+                </Text>
               </View>
             ) : null}
 
             {error ? (
               <View style={styles.errorBanner}>
                 <AlertCircle size={18} color={colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
+                <Text selectable style={styles.errorText}>
+                  {error}
+                </Text>
               </View>
             ) : null}
 
@@ -211,10 +218,10 @@ export function VendorProfileScreen({
 
               <CustomButton
                 title="Registrar nuevo vendedor"
-                variant="vendor"
+                variant="primary"
                 size="lg"
                 loading={isCreating}
-                leftIcon={<UserPlus size={18} color={colors.inkInverse} />}
+                leftIcon={<UserPlus size={18} color={colors.inkOnAccent} />}
                 onPress={() => void handleCreateVendor()}
                 style={styles.submitButton}
               />
@@ -225,20 +232,20 @@ export function VendorProfileScreen({
           <View style={[styles.card, shadows.sm]}>
             <View style={styles.cardTitleRow}>
               <View style={styles.sectionIconBox}>
-                <Users size={19} color={colors.vendorAccent} />
+                <Users size={19} color={colors.primaryInk} />
               </View>
               <View style={styles.cardTitleCopy}>
                 <Text style={styles.cardTitle}>Equipo de vendedores</Text>
                 <Text style={styles.cardSubtitle}>
-                  Cuentas con permisos de gestión de productos y consultas.
+                  Cuentas con permisos de gestión de catálogo y consultas.
                 </Text>
               </View>
             </View>
 
             {isLoadingVendors ? (
               <View style={styles.loadingRow}>
-                <ActivityIndicator size="small" color={colors.vendorAccent} />
-                <Text style={styles.loadingText}>Cargando vendedores...</Text>
+                <ActivityIndicator size="small" color={colors.identity} />
+                <Text style={styles.loadingText}>Cargando vendedores…</Text>
               </View>
             ) : vendors.length === 0 ? (
               <Text style={styles.emptyTeamText}>
@@ -251,7 +258,7 @@ export function VendorProfileScreen({
                   return (
                     <View key={vendor.id} style={styles.vendorRow}>
                       <View style={styles.vendorAvatar}>
-                        <Store size={16} color={colors.vendorAccent} />
+                        <Store size={16} color={colors.primaryInk} />
                       </View>
                       <View style={styles.vendorCopy}>
                         <View style={styles.vendorNameLine}>
@@ -264,7 +271,11 @@ export function VendorProfileScreen({
                             </View>
                           ) : null}
                         </View>
-                        <Text style={styles.vendorEmail} numberOfLines={1}>
+                        <Text
+                          selectable
+                          style={styles.vendorEmail}
+                          numberOfLines={1}
+                        >
                           {vendor.email}
                         </Text>
                       </View>
@@ -301,9 +312,10 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     gap: spacing.md,
+    backgroundColor: colors.background,
   },
   profileHeaderRow: {
     flexDirection: 'row',
@@ -311,23 +323,23 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   avatar: {
-    width: 54,
-    height: 54,
-    borderRadius: radii.lg,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    width: 56,
+    height: 56,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    backgroundColor: colors.identity,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   avatarText: {
-    ...typography.heading,
-    fontSize: 19,
+    ...typography.title,
+    fontSize: 20,
     color: colors.inkInverse,
-    fontWeight: '800',
   },
   profileInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   nameRow: {
@@ -338,34 +350,49 @@ const styles = StyleSheet.create({
   },
   profileName: {
     ...typography.title,
-    fontSize: 20,
-    color: colors.inkInverse,
+    fontSize: 22,
+    lineHeight: 28,
+    color: colors.inkPrimary,
     flexShrink: 1,
   },
   profileEmail: {
     ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.84)',
+    color: colors.inkSecondary,
   },
-  metricsRow: {
+  metricsStrip: {
     flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  metricCard: {
-    flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
     borderRadius: radii.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm,
+  },
+  metricCell: {
+    flex: 1,
+    alignItems: 'center',
     gap: 2,
+    paddingHorizontal: spacing.xs,
+  },
+  metricDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: colors.borderSubtle,
   },
   metricValue: {
-    ...typography.heading,
-    color: colors.inkInverse,
-    fontWeight: '800',
+    ...typography.price,
+    fontSize: 18,
+    lineHeight: 22,
+    color: colors.inkPrimary,
+  },
+  metricValueAccent: {
+    color: colors.primaryInk,
   },
   metricLabel: {
     ...typography.micro,
-    color: 'rgba(255, 255, 255, 0.82)',
+    fontSize: 10,
+    color: colors.inkMuted,
   },
   scrollContent: {
     padding: spacing.lg,
@@ -374,7 +401,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
     padding: spacing.lg,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
@@ -388,23 +416,27 @@ const styles = StyleSheet.create({
   sectionIconBox: {
     width: 40,
     height: 40,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: colors.vendorSoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   cardTitleCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   cardTitle: {
-    ...typography.heading,
+    ...typography.cardHeading,
     color: colors.inkPrimary,
   },
   cardSubtitle: {
     ...typography.caption,
     color: colors.inkSecondary,
-    lineHeight: 18,
   },
   securityNote: {
     flexDirection: 'row',
@@ -412,37 +444,42 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     backgroundColor: colors.vendorSoft,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: 'rgba(5, 150, 105, 0.18)',
+    borderColor: colors.primaryBorder,
   },
   securityNoteText: {
     flex: 1,
     ...typography.micro,
-    color: colors.vendorAccent,
-    fontWeight: '500',
-    lineHeight: 16,
+    color: colors.primaryInk,
   },
   successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.successSoft,
+    backgroundColor: colors.vendorSoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   successText: {
     flex: 1,
     ...typography.caption,
-    color: colors.vendorAccent,
+    color: colors.primaryInk,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   errorText: {
     flex: 1,
@@ -477,21 +514,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     padding: spacing.sm,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
   },
   vendorAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: radii.sm,
+    width: 38,
+    height: 38,
+    borderRadius: radii.xs,
+    borderCurve: 'continuous',
     backgroundColor: colors.vendorSoft,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   vendorCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   vendorNameLine: {
@@ -500,25 +541,24 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   vendorName: {
-    ...typography.bodyMedium,
-    fontSize: 14,
+    ...typography.bodySemiBold,
     color: colors.inkPrimary,
     flexShrink: 1,
   },
   youBadge: {
-    backgroundColor: colors.vendorAccent,
-    paddingHorizontal: 7,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radii.pill,
+    flexShrink: 0,
   },
   youBadgeText: {
     ...typography.micro,
     fontSize: 10,
-    color: colors.inkInverse,
+    color: colors.inkOnAccent,
   },
   vendorEmail: {
     ...typography.micro,
     color: colors.inkSecondary,
-    fontWeight: '400',
   },
 });

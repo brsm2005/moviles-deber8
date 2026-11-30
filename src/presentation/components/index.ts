@@ -4,6 +4,7 @@ export { ConversationCard } from './ConversationCard';
 export { CustomButton } from './CustomButton';
 export { CustomInput } from './CustomInput';
 export { EmptyState } from './EmptyState';
+export { FeedbackToast, type ToastTone } from './FeedbackToast';
 export { ProductCard } from './ProductCard';
 export { ProductFormModal } from './ProductFormModal';
 export { ProductHeaderCard } from './ProductHeaderCard';

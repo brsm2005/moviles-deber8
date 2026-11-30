@@ -25,6 +25,20 @@ export function formatMessageTime(value: string | Date): string {
   });
 }
 
+export function formatExactMessageTime(value: string | Date): string {
+  const date = toDate(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  return date.toLocaleTimeString('es-EC', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
 export function formatConversationTimestamp(
   value: string | Date | null
 ): string {

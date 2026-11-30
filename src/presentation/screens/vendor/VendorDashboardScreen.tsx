@@ -7,10 +7,10 @@ import { useConversations, useVendorProducts } from '@/presentation/hooks';
 import {
   colors,
   radii,
-  shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import { triggerSelectionHaptic } from '@/presentation/utils/haptics';
 
 import { VendorInboxScreen } from './VendorInboxScreen';
 import { VendorProductsScreen } from './VendorProductsScreen';
@@ -24,6 +24,13 @@ export function VendorDashboardScreen() {
 
   const conversationsState = useConversations();
   const vendorProductsState = useVendorProducts();
+
+  const handleTabPress = (tab: VendorTab) => {
+    if (tab !== activeTab) {
+      triggerSelectionHaptic();
+      setActiveTab(tab);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -40,16 +47,15 @@ export function VendorDashboardScreen() {
         )}
       </View>
 
-      {/* Bottom Tab Navigation */}
+      {/* Editorial Bottom Tab Navigation */}
       <View
         style={[
           styles.tabBar,
-          shadows.md,
           { paddingBottom: Math.max(insets.bottom, spacing.xs) },
         ]}
       >
         <Pressable
-          onPress={() => setActiveTab('inbox')}
+          onPress={() => handleTabPress('inbox')}
           style={styles.tabItem}
           accessibilityRole="tab"
           accessibilityState={{ selected: activeTab === 'inbox' }}
@@ -63,7 +69,7 @@ export function VendorDashboardScreen() {
             <Inbox
               size={20}
               color={
-                activeTab === 'inbox' ? colors.vendorAccent : colors.inkMuted
+                activeTab === 'inbox' ? colors.primary : colors.inkMuted
               }
             />
             {conversationsState.totalUnread > 0 ? (
@@ -87,7 +93,7 @@ export function VendorDashboardScreen() {
         </Pressable>
 
         <Pressable
-          onPress={() => setActiveTab('products')}
+          onPress={() => handleTabPress('products')}
           style={styles.tabItem}
           accessibilityRole="tab"
           accessibilityState={{ selected: activeTab === 'products' }}
@@ -101,7 +107,7 @@ export function VendorDashboardScreen() {
             <Package
               size={20}
               color={
-                activeTab === 'products' ? colors.vendorAccent : colors.inkMuted
+                activeTab === 'products' ? colors.primary : colors.inkMuted
               }
             />
           </View>
@@ -111,12 +117,12 @@ export function VendorDashboardScreen() {
               activeTab === 'products' ? styles.tabLabelActive : undefined,
             ]}
           >
-            Productos
+            Catálogo
           </Text>
         </Pressable>
 
         <Pressable
-          onPress={() => setActiveTab('profile')}
+          onPress={() => handleTabPress('profile')}
           style={styles.tabItem}
           accessibilityRole="tab"
           accessibilityState={{ selected: activeTab === 'profile' }}
@@ -130,7 +136,7 @@ export function VendorDashboardScreen() {
             <UserCog
               size={20}
               color={
-                activeTab === 'profile' ? colors.vendorAccent : colors.inkMuted
+                activeTab === 'profile' ? colors.primary : colors.inkMuted
               }
             />
           </View>
@@ -160,7 +166,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.md,
   },
@@ -169,11 +175,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
+    minHeight: 48,
     paddingVertical: 4,
   },
   tabIconWrap: {
     position: 'relative',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 5,
     borderRadius: radii.pill,
   },
@@ -183,26 +190,28 @@ const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: -2,
-    right: 4,
+    right: 6,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: colors.danger,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   badgeText: {
+    ...typography.tabularMicro,
     fontSize: 10,
-    fontWeight: '800',
-    color: colors.inkInverse,
+    color: colors.inkOnAccent,
   },
   tabLabel: {
     ...typography.micro,
     color: colors.inkMuted,
   },
   tabLabelActive: {
-    color: colors.vendorAccent,
-    fontWeight: '700',
+    ...typography.bodySemiBold,
+    fontSize: 11,
+    lineHeight: 15,
+    color: colors.vendorInk,
   },
 });

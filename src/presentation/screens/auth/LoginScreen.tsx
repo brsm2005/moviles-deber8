@@ -1,5 +1,5 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Link } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   AlertCircle,
   ArrowRight,
@@ -17,19 +17,32 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeInUp,
+  ReduceMotion,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CustomButton, CustomInput } from '@/presentation/components';
 import { useAuth } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const HERO_ENTER = FadeInDown.duration(300)
+  .easing(EASE_OUT)
+  .reduceMotion(ReduceMotion.System);
+const CARD_ENTER = FadeInUp.duration(320)
+  .delay(70)
+  .easing(EASE_OUT)
+  .reduceMotion(ReduceMotion.System);
 
 export function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -48,24 +61,20 @@ export function LoginScreen() {
 
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={gradients.heroDark}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.hero, { paddingTop: insets.top + spacing.xl }]}
-      >
-        <Animated.View entering={FadeInDown.duration(360)} style={styles.brand}>
+      <StatusBar style="light" />
+      <View style={[styles.hero, { paddingTop: insets.top + spacing.xl }]}>
+        <Animated.View entering={HERO_ENTER} style={styles.brand}>
           <View style={styles.logoTile}>
-            <MessageSquareText size={28} color={colors.inkInverse} />
+            <MessageSquareText size={26} color={colors.inkInverse} strokeWidth={1.7} />
           </View>
           <View style={styles.brandCopy}>
             <Text style={styles.brandName}>MarketChat</Text>
             <Text style={styles.brandTagline}>
-              Consultas de productos en tiempo real
+              Catálogo editorial y consultas directas
             </Text>
           </View>
         </Animated.View>
-      </LinearGradient>
+      </View>
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -79,22 +88,21 @@ export function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Animated.View
-            entering={FadeInUp.duration(380).delay(80)}
-            style={[styles.card, shadows.lg]}
-          >
+          <Animated.View entering={CARD_ENTER} style={[styles.card, shadows.lg]}>
             <View style={styles.cardHeader}>
               <Text style={styles.title}>Bienvenido de nuevo</Text>
               <Text style={styles.subtitle}>
-                Inicia sesión como cliente o vendedor para continuar tus
-                conversaciones.
+                Inicia sesión como cliente o vendedor para retomar tus
+                conversaciones y acuerdos.
               </Text>
             </View>
 
             {error ? (
               <View style={styles.errorBanner}>
                 <AlertCircle size={18} color={colors.danger} />
-                <Text style={styles.errorBannerText}>{error}</Text>
+                <Text selectable style={styles.errorBannerText}>
+                  {error}
+                </Text>
               </View>
             ) : null}
 
@@ -128,10 +136,11 @@ export function LoginScreen() {
 
               <CustomButton
                 title="Iniciar sesión"
+                variant="primary"
                 onPress={() => void handleLogin()}
                 loading={isSubmitting}
                 size="lg"
-                rightIcon={<ArrowRight size={18} color={colors.inkInverse} />}
+                rightIcon={<ArrowRight size={18} color={colors.inkOnAccent} />}
                 style={styles.submitButton}
               />
             </View>
@@ -139,7 +148,7 @@ export function LoginScreen() {
             <View style={styles.footerRow}>
               <Text style={styles.footerPrompt}>¿Aún no tienes cuenta?</Text>
               <Link href="/(auth)/register" asChild>
-                <Pressable hitSlop={8}>
+                <Pressable hitSlop={10}>
                   <Text style={styles.footerLink}>Crear cuenta</Text>
                 </Pressable>
               </Link>
@@ -160,10 +169,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   hero: {
+    backgroundColor: colors.identity,
     paddingHorizontal: spacing.xl,
     paddingBottom: 68,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
   brand: {
     flexDirection: 'row',
@@ -173,15 +183,16 @@ const styles = StyleSheet.create({
   logoTile: {
     width: 54,
     height: 54,
-    borderRadius: radii.lg,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   brandCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   brandName: {
@@ -189,8 +200,9 @@ const styles = StyleSheet.create({
     color: colors.inkInverse,
   },
   brandTagline: {
-    ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.78)',
+    ...typography.editorialItalic,
+    fontSize: 14,
+    color: colors.chatOwnMeta,
   },
   scrollContent: {
     paddingHorizontal: spacing.lg,
@@ -199,9 +211,8 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radii.xl,
+    borderCurve: 'continuous',
     padding: spacing.xl,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
     gap: spacing.lg,
   },
   cardHeader: {
@@ -214,15 +225,17 @@ const styles = StyleSheet.create({
   subtitle: {
     ...typography.caption,
     color: colors.inkSecondary,
-    lineHeight: 20,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   errorBannerText: {
     flex: 1,
@@ -240,15 +253,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
-    paddingTop: spacing.xs,
+    paddingTop: spacing.xxs,
   },
   footerPrompt: {
     ...typography.caption,
     color: colors.inkSecondary,
   },
   footerLink: {
-    ...typography.caption,
-    color: colors.primary,
-    fontWeight: '700',
+    ...typography.captionMedium,
+    color: colors.primaryInk,
   },
 });

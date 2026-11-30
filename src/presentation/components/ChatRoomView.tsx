@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   AlertCircle,
@@ -7,7 +6,7 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -20,18 +19,30 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Message, UserRole } from '@/domain/entities';
 import { useAuth, useChat } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
+  motion,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerLightImpact,
+  triggerSelectionHaptic,
+} from '@/presentation/utils/haptics';
 import {
   formatDateDivider,
   isSameDay,
@@ -50,12 +61,16 @@ interface ChatRoomViewProps {
   quickReplies: readonly string[];
 }
 
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 export function ChatRoomView({
   conversationId,
   perspective,
   quickReplies,
 }: ChatRoomViewProps) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { user } = useAuth();
   const {
     conversation,
@@ -70,7 +85,18 @@ export function ChatRoomView({
   } = useChat(conversationId);
 
   const [draft, setDraft] = useState('');
+  const [composerFocused, setComposerFocused] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
+
+  // Track initial message IDs so only newly arriving/sent messages animate & trigger light haptics
+  const initialIdsRef = useRef<Set<string> | null>(null);
+  const sendScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (!isLoading && initialIdsRef.current === null) {
+      initialIdsRef.current = new Set(messages.map((m) => m.id));
+    }
+  }, [isLoading, messages]);
 
   const counterparty =
     perspective === 'client' ? conversation?.vendor : conversation?.client;
@@ -79,8 +105,6 @@ export function ChatRoomView({
   const counterpartyName =
     counterparty?.fullName ??
     (perspective === 'client' ? 'Vendedor' : 'Cliente');
-  const accentGradient =
-    perspective === 'vendor' ? gradients.vendor : gradients.client;
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -96,33 +120,85 @@ export function ChatRoomView({
     notifyTyping(text.trim().length > 0);
   };
 
-  const handleSend = async (overrideText?: string) => {
-    const content = (overrideText ?? draft).trim();
-    if (!content) {
-      return;
-    }
+  const handleSend = useCallback(
+    async (overrideText?: string) => {
+      const content = (overrideText ?? draft).trim();
+      if (!content) {
+        return;
+      }
 
-    if (!overrideText) {
-      setDraft('');
-    }
+      if (!overrideText) {
+        setDraft('');
+      }
 
-    const ok = await sendMessage(content);
-    if (!ok && !overrideText) {
-      setDraft(content);
-    }
-  };
+      const ok = await sendMessage(content);
+      if (!ok && !overrideText) {
+        setDraft(content);
+      }
+    },
+    [draft, sendMessage]
+  );
+
+  const sendBtnAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: sendScale.get() }],
+  }));
+
+  const canSend = draft.trim().length > 0 && !isSending;
+
+  const renderMessageItem = useCallback(
+    ({ item, index }: { item: Message; index: number }) => {
+      const previous = index > 0 ? messages[index - 1] : null;
+      const showDateDivider =
+        !previous || !isSameDay(previous.createdAt, item.createdAt);
+      const isOwn = item.senderId === user?.id;
+      const showSenderRole =
+        !isOwn && (showDateDivider || previous?.senderId !== item.senderId);
+      const isNew =
+        initialIdsRef.current !== null && !initialIdsRef.current.has(item.id);
+
+      return (
+        <View>
+          {showDateDivider ? (
+            <View style={styles.dateDividerWrap}>
+              <View style={styles.dateDividerPill}>
+                <Text style={styles.dateDividerText}>
+                  {formatDateDivider(item.createdAt)}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          <ChatBubble
+            message={item}
+            isOwn={isOwn}
+            counterpartyRole={counterpartyRole}
+            showSenderRole={showSenderRole}
+            isNew={isNew}
+          />
+        </View>
+      );
+    },
+    [counterpartyRole, messages, user?.id]
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* Top navigation header */}
-      <View style={[styles.header, shadows.sm]}>
+      {/* Editorial Top Header */}
+      <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            triggerLightImpact();
+            router.back();
+          }}
           hitSlop={10}
-          style={styles.backButton}
+          pressRetentionOffset={14}
+          style={({ pressed }) => [
+            styles.backButton,
+            pressed ? styles.backButtonPressed : undefined,
+          ]}
+          accessibilityRole="button"
           accessibilityLabel="Regresar"
         >
-          <ArrowLeft size={21} color={colors.inkPrimary} />
+          <ArrowLeft size={20} color={colors.inkPrimary} />
         </Pressable>
 
         <View style={styles.headerMeta}>
@@ -134,22 +210,21 @@ export function ChatRoomView({
           </View>
           <View style={styles.liveRow}>
             <View style={styles.liveDot} />
-            <Text style={styles.liveLabel}>
+            <Text style={styles.liveLabel} numberOfLines={1}>
               {typingUser
-                ? 'Escribiendo ahora...'
-                : 'Chat en tiempo real activo'}
+                ? 'Escribiendo ahora…'
+                : 'En línea · Conversación directa'}
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Sticky Product context card */}
+      {/* Collapsible Contextual Product Card */}
       <ProductHeaderCard
+        key={conversation?.product?.id ?? 'product-card'}
         product={conversation?.product}
         counterpartyLabel={
-          perspective === 'client'
-            ? 'Consulta de producto'
-            : 'Consulta recibida'
+          perspective === 'client' ? 'Artículo consultado' : 'Consulta activa'
         }
       />
 
@@ -160,8 +235,8 @@ export function ChatRoomView({
       >
         {isLoading ? (
           <View style={styles.centerState}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={styles.loadingText}>Conectando al canal en vivo...</Text>
+            <ActivityIndicator size="large" color={colors.identity} />
+            <Text style={styles.loadingText}>Conectando conversación…</Text>
           </View>
         ) : error && messages.length === 0 ? (
           <View style={styles.centerState}>
@@ -184,6 +259,7 @@ export function ChatRoomView({
             ]}
             showsVerticalScrollIndicator={false}
             keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
             onContentSizeChange={() => {
               if (messages.length > 0) {
                 listRef.current?.scrollToEnd({ animated: false });
@@ -191,39 +267,16 @@ export function ChatRoomView({
             }}
             ListEmptyComponent={
               <EmptyState
-                icon={<MessageSquare size={28} color={colors.primary} />}
+                icon={<MessageSquare size={28} color={colors.primaryInk} />}
                 title="Inicia la conversación"
                 description={
                   perspective === 'client'
-                    ? 'Pregunta sobre disponibilidad, garantía, envíos o detalles de este producto.'
-                    : 'Responde rápido a tu cliente para cerrar la venta con confianza.'
+                    ? 'Consulta directamente por disponibilidad, acabados, entrega o acuerda los detalles con el vendedor.'
+                    : 'Responde directamente a tu cliente para resolver dudas y coordinar el acuerdo.'
                 }
               />
             }
-            renderItem={({ item, index }) => {
-              const previous = index > 0 ? messages[index - 1] : null;
-              const showDateDivider =
-                !previous || !isSameDay(previous.createdAt, item.createdAt);
-
-              return (
-                <View>
-                  {showDateDivider ? (
-                    <View style={styles.dateDividerWrap}>
-                      <View style={styles.dateDividerPill}>
-                        <Text style={styles.dateDividerText}>
-                          {formatDateDivider(item.createdAt)}
-                        </Text>
-                      </View>
-                    </View>
-                  ) : null}
-                  <ChatBubble
-                    message={item}
-                    isOwn={item.senderId === user?.id}
-                    senderRole={perspective}
-                  />
-                </View>
-              );
-            }}
+            renderItem={renderMessageItem}
           />
         )}
 
@@ -232,73 +285,105 @@ export function ChatRoomView({
         {error && messages.length > 0 ? (
           <View style={styles.inlineErrorBanner}>
             <AlertCircle size={14} color={colors.danger} />
-            <Text style={styles.inlineErrorText} numberOfLines={2}>
+            <Text selectable style={styles.inlineErrorText} numberOfLines={2}>
               {error}
             </Text>
           </View>
         ) : null}
 
-        {/* Quick replies strip when chat is fresh or empty draft */}
+        {/* Quick replies strip when chat is fresh */}
         {messages.length < 4 && quickReplies.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.quickRepliesRow}
           >
             {quickReplies.map((reply) => (
               <Pressable
                 key={reply}
-                onPress={() => void handleSend(reply)}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  void handleSend(reply);
+                }}
                 style={({ pressed }) => [
                   styles.quickChip,
                   pressed ? styles.quickChipPressed : undefined,
                 ]}
               >
-                <Sparkles size={12} color={colors.primary} />
+                <Sparkles size={12} color={colors.primaryInk} />
                 <Text style={styles.quickChipText}>{reply}</Text>
               </Pressable>
             ))}
           </ScrollView>
         ) : null}
 
-        {/* Composer */}
+        {/* Ergonomic Multiline Composer */}
         <View
           style={[
             styles.composerBar,
             { paddingBottom: Math.max(insets.bottom, spacing.sm) },
           ]}
         >
-          <View style={styles.inputPill}>
+          <View
+            style={[
+              styles.inputPill,
+              composerFocused ? styles.inputPillFocused : undefined,
+            ]}
+          >
             <TextInput
               value={draft}
               onChangeText={handleTextChange}
-              placeholder="Escribe un mensaje..."
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
+              placeholder="Escribe tu consulta o respuesta…"
               placeholderTextColor={colors.inkMuted}
+              selectionColor={colors.primary}
+              cursorColor={colors.primary}
               multiline
               maxLength={MAX_MESSAGE_LENGTH}
               style={styles.textInput}
             />
           </View>
 
-          <Pressable
+          <AnimatedPressable
             onPress={() => void handleSend()}
-            disabled={!draft.trim() || isSending}
+            onPressIn={() => {
+              if (!canSend || reducedMotion) return;
+              sendScale.set(
+                withTiming(0.93, {
+                  duration: motion.pressDuration,
+                  easing: EASE_OUT,
+                  reduceMotion: ReduceMotion.System,
+                })
+              );
+            }}
+            onPressOut={() => {
+              if (reducedMotion) return;
+              sendScale.set(
+                withTiming(1, {
+                  duration: motion.pressDuration,
+                  easing: EASE_OUT,
+                  reduceMotion: ReduceMotion.System,
+                })
+              );
+            }}
+            disabled={!canSend}
+            hitSlop={6}
+            pressRetentionOffset={16}
+            accessibilityRole="button"
             accessibilityLabel="Enviar mensaje"
-            style={({ pressed }) => [
+            accessibilityState={{ disabled: !canSend }}
+            style={[
               styles.sendPressable,
-              (!draft.trim() || isSending) ? styles.sendDisabled : undefined,
-              pressed ? styles.sendPressed : undefined,
+              sendBtnAnimStyle,
+              !canSend ? styles.sendDisabled : undefined,
             ]}
           >
-            <LinearGradient
-              colors={accentGradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[styles.sendButton, shadows.sm]}
-            >
-              <Send size={18} color={colors.inkInverse} />
-            </LinearGradient>
-          </Pressable>
+            <View style={[styles.sendButton, shadows.sm]}>
+              <Send size={18} color={colors.inkOnAccent} />
+            </View>
+          </AnimatedPressable>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -320,19 +405,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderBottomColor: colors.border,
     gap: spacing.sm,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceSubtle,
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  backButtonPressed: {
+    opacity: 0.72,
   },
   headerMeta: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   headerNameRow: {
@@ -341,24 +434,28 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   headerTitle: {
-    ...typography.heading,
+    ...typography.cardHeading,
+    fontSize: 18,
+    lineHeight: 23,
     color: colors.inkPrimary,
     flexShrink: 1,
   },
   liveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   liveDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
     backgroundColor: colors.onlineDot,
+    flexShrink: 0,
   },
   liveLabel: {
     ...typography.micro,
     color: colors.inkSecondary,
+    flexShrink: 1,
   },
   centerState: {
     flex: 1,
@@ -383,6 +480,8 @@ const styles = StyleSheet.create({
   },
   dateDividerPill: {
     backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: radii.pill,
@@ -400,7 +499,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
   },
   inlineErrorText: {
     flex: 1,
@@ -418,18 +520,18 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: `${colors.primary}30`,
+    borderColor: colors.primaryBorder,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 36,
     borderRadius: radii.pill,
   },
   quickChipPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.vendorSoft,
   },
   quickChipText: {
     ...typography.micro,
-    color: colors.primary,
-    fontWeight: '600',
+    color: colors.primaryInk,
   },
   composerBar: {
     flexDirection: 'row',
@@ -438,20 +540,27 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     gap: spacing.xs,
   },
   inputPill: {
     flex: 1,
+    minWidth: 0,
     minHeight: 46,
     maxHeight: 120,
     backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.xl,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: spacing.md,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 7,
     justifyContent: 'center',
+  },
+  inputPillFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    backgroundColor: colors.surfaceElevated,
   },
   textInput: {
     ...typography.body,
@@ -461,17 +570,16 @@ const styles = StyleSheet.create({
   },
   sendPressable: {
     marginBottom: 1,
+    flexShrink: 0,
   },
   sendDisabled: {
-    opacity: 0.45,
-  },
-  sendPressed: {
-    transform: [{ scale: 0.94 }],
+    opacity: 0.42,
   },
   sendButton: {
     width: 46,
     height: 46,
     borderRadius: 23,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

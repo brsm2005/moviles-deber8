@@ -1,6 +1,8 @@
 export {
   colors,
-  gradients,
+  fonts,
+  motion,
+  palette,
   radii,
   shadows,
   spacing,

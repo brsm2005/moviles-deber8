@@ -1,4 +1,4 @@
-import { ShoppingBag, Store } from 'lucide-react-native';
+import { Store, UserRound } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { UserRole } from '@/domain/entities';
@@ -8,31 +8,60 @@ import { ROLE_LABELS } from '@/shared';
 interface RoleBadgeProps {
   role: UserRole;
   compact?: boolean;
+  tone?: 'soft' | 'solid';
 }
 
-export function RoleBadge({ role, compact = false }: RoleBadgeProps) {
+export function RoleBadge({
+  role,
+  compact = false,
+  tone = 'soft',
+}: RoleBadgeProps) {
   const isVendor = role === 'vendor';
-  const accentColor = isVendor ? colors.vendorAccent : colors.clientAccent;
-  const surfaceColor = isVendor ? colors.vendorSoft : colors.clientSoft;
+
+  const backgroundColor =
+    tone === 'solid'
+      ? isVendor
+        ? colors.primary
+        : colors.identity
+      : isVendor
+        ? colors.vendorSoft
+        : colors.surfaceMuted;
+
+  const borderColor =
+    tone === 'solid'
+      ? 'transparent'
+      : isVendor
+        ? colors.primaryBorder
+        : colors.border;
+
+  const foregroundColor =
+    tone === 'solid'
+      ? isVendor
+        ? colors.inkOnAccent
+        : colors.inkInverse
+      : isVendor
+        ? colors.vendorInk
+        : colors.inkPrimary;
 
   return (
     <View
       style={[
         styles.badge,
         compact ? styles.compact : undefined,
-        { backgroundColor: surfaceColor, borderColor: `${accentColor}30` },
+        { backgroundColor, borderColor },
       ]}
     >
       {isVendor ? (
-        <Store size={compact ? 11 : 13} color={accentColor} />
+        <Store size={compact ? 11 : 13} color={foregroundColor} />
       ) : (
-        <ShoppingBag size={compact ? 11 : 13} color={accentColor} />
+        <UserRound size={compact ? 11 : 13} color={foregroundColor} />
       )}
       <Text
+        numberOfLines={1}
         style={[
           styles.label,
           compact ? styles.compactLabel : undefined,
-          { color: accentColor },
+          { color: foregroundColor },
         ]}
       >
         {ROLE_LABELS[role]}
@@ -46,6 +75,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    flexShrink: 0,
     gap: 5,
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
@@ -53,14 +83,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   compact: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     gap: 4,
   },
   label: {
     ...typography.micro,
     fontSize: 12,
-    fontWeight: '700',
   },
   compactLabel: {
     fontSize: 10,

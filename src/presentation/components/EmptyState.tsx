@@ -24,13 +24,15 @@ export function EmptyState({
     <View style={styles.container}>
       <View style={styles.iconWrap}>{icon}</View>
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description}>{description}</Text>
+      <Text selectable style={styles.description}>
+        {description}
+      </Text>
       {actionLabel && onAction ? (
         <View style={styles.actionWrap}>
           <CustomButton
             title={actionLabel}
             onPress={onAction}
-            variant="secondary"
+            variant="primary"
             size="sm"
             fullWidth={false}
           />
@@ -51,14 +53,17 @@ const styles = StyleSheet.create({
   iconWrap: {
     width: 64,
     height: 64,
-    borderRadius: radii.xl,
-    backgroundColor: colors.primarySoft,
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
   title: {
-    ...typography.heading,
+    ...typography.cardHeading,
     color: colors.inkPrimary,
     textAlign: 'center',
   },
@@ -66,7 +71,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.inkSecondary,
     textAlign: 'center',
-    lineHeight: 20,
     maxWidth: 300,
   },
   actionWrap: {

@@ -46,6 +46,8 @@ export function CustomInput({
           {...rest}
           secureTextEntry={isPassword ? obscureText : rest.secureTextEntry}
           placeholderTextColor={colors.inkMuted}
+          selectionColor={colors.primary}
+          cursorColor={colors.primary}
           onFocus={(event) => {
             setIsFocused(true);
             onFocus?.(event);
@@ -59,8 +61,10 @@ export function CustomInput({
         {isPassword ? (
           <Pressable
             onPress={() => setObscureText((prev) => !prev)}
-            hitSlop={10}
+            hitSlop={12}
+            pressRetentionOffset={16}
             style={styles.toggleButton}
+            accessibilityRole="button"
             accessibilityLabel={
               obscureText ? 'Mostrar contraseña' : 'Ocultar contraseña'
             }
@@ -73,7 +77,11 @@ export function CustomInput({
           </Pressable>
         ) : null}
       </View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? (
+        <Text selectable style={styles.errorText}>
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -84,39 +92,44 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   label: {
-    ...typography.caption,
+    ...typography.label,
     color: colors.inkPrimary,
-    fontWeight: '600',
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 52,
-    borderRadius: radii.md,
+    minHeight: 50,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: colors.surfaceSubtle,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: spacing.sm,
   },
   inputFocused: {
+    borderWidth: 1.5,
     borderColor: colors.primary,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceElevated,
   },
   inputError: {
+    borderWidth: 1.5,
     borderColor: colors.danger,
-    backgroundColor: '#FFF5F5',
+    backgroundColor: colors.dangerSoft,
   },
   leftIcon: {
     marginRight: spacing.xs,
+    flexShrink: 0,
   },
   input: {
     flex: 1,
+    minWidth: 0,
     ...typography.body,
     color: colors.inkPrimary,
     paddingVertical: spacing.xs,
   },
   toggleButton: {
     paddingLeft: spacing.xs,
+    flexShrink: 0,
   },
   errorText: {
     ...typography.micro,

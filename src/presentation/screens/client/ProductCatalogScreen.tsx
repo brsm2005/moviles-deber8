@@ -1,15 +1,14 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   AlertCircle,
+  LayoutGrid,
   LogOut,
   MessageCircle,
   PackageSearch,
   Search,
-  ShoppingBag,
   X,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,7 +20,16 @@ import {
   Text,
   TextInput,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Conversation, Product } from '@/domain/entities';
@@ -36,17 +44,29 @@ import { useDependencies } from '@/presentation/context';
 import { useAuth, useConversations, useProducts } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
+  motion,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerLightImpact,
+  triggerSelectionHaptic,
+} from '@/presentation/utils/haptics';
 
 type ClientTab = 'catalog' | 'chats';
 
+interface SegmentLayout {
+  x: number;
+  width: number;
+}
+
+const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+
 export function ProductCatalogScreen() {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { user, logout } = useAuth();
   const { chat } = useDependencies();
 
@@ -75,84 +95,185 @@ export function ProductCatalogScreen() {
   } = useConversations();
 
   const [activeTab, setActiveTab] = useState<ClientTab>('catalog');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [openingProductId, setOpeningProductId] = useState<string | null>(null);
+  const [tabLayouts, setTabLayouts] = useState<
+    Partial<Record<ClientTab, SegmentLayout>>
+  >({});
 
-  const handleStartChat = async (product: Product) => {
-    if (!user) {
+  const indicatorX = useSharedValue(0);
+  const indicatorW = useSharedValue(0);
+
+  useEffect(() => {
+    const activeLayout = tabLayouts[activeTab];
+    if (!activeLayout) {
       return;
     }
 
-    setOpeningProductId(product.id);
-    try {
-      const conversation = await chat.getOrCreateConversation.execute({
-        productId: product.id,
-        clientId: user.id,
-        vendorId: product.vendorId,
-      });
+    if (indicatorW.get() === 0 || reducedMotion) {
+      indicatorX.set(activeLayout.x);
+      indicatorW.set(activeLayout.width);
+      return;
+    }
 
-      router.push({
-        pathname: '/(client)/chat/[conversationId]',
-        params: { conversationId: conversation.id },
+    indicatorX.set(
+      withTiming(activeLayout.x, {
+        duration: motion.base,
+        easing: EASE_IN_OUT,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+    indicatorW.set(
+      withTiming(activeLayout.width, {
+        duration: motion.base,
+        easing: EASE_IN_OUT,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+  }, [activeTab, indicatorW, indicatorX, reducedMotion, tabLayouts]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.get() }],
+    width: indicatorW.get(),
+    opacity: indicatorW.get() > 0 ? 1 : 0,
+  }));
+
+  const handleSegmentLayout =
+    (tab: ClientTab) => (event: LayoutChangeEvent) => {
+      const { x, width } = event.nativeEvent.layout;
+      setTabLayouts((prev) => {
+        const current = prev[tab];
+        if (current && current.x === x && current.width === width) {
+          return prev;
+        }
+        return { ...prev, [tab]: { x, width } };
       });
-    } catch (err) {
-      const message =
-        err instanceof DomainError
-          ? err.message
-          : 'No se pudo iniciar la conversación.';
-      Alert.alert('No se pudo abrir el chat', message);
-    } finally {
-      setOpeningProductId(null);
+    };
+
+  const handleSelectTab = (tab: ClientTab) => {
+    if (tab !== activeTab) {
+      triggerSelectionHaptic();
+      setActiveTab(tab);
     }
   };
 
-  const handleOpenConversation = (conversation: Conversation) => {
+  const handleStartChat = useCallback(
+    async (product: Product) => {
+      if (!user) {
+        return;
+      }
+
+      setOpeningProductId(product.id);
+      try {
+        const conversation = await chat.getOrCreateConversation.execute({
+          productId: product.id,
+          clientId: user.id,
+          vendorId: product.vendorId,
+        });
+
+        router.push({
+          pathname: '/(client)/chat/[conversationId]',
+          params: { conversationId: conversation.id },
+        });
+      } catch (err) {
+        const message =
+          err instanceof DomainError
+            ? err.message
+            : 'No se pudo iniciar la conversación.';
+        Alert.alert('No se pudo abrir el chat', message);
+      } finally {
+        setOpeningProductId(null);
+      }
+    },
+    [chat.getOrCreateConversation, user]
+  );
+
+  const handleOpenConversation = useCallback((conversation: Conversation) => {
     router.push({
       pathname: '/(client)/chat/[conversationId]',
       params: { conversationId: conversation.id },
     });
-  };
+  }, []);
+
+  const renderProductItem = useCallback(
+    ({ item, index }: { item: Product; index: number }) => (
+      <ProductCard
+        product={item}
+        index={index}
+        loading={openingProductId === item.id}
+        onStartChat={(product) => void handleStartChat(product)}
+      />
+    ),
+    [handleStartChat, openingProductId]
+  );
+
+  const renderConversationItem = useCallback(
+    ({ item, index }: { item: Conversation; index: number }) => (
+      <ConversationCard
+        conversation={item}
+        index={index}
+        perspective="client"
+        onPress={handleOpenConversation}
+      />
+    ),
+    [handleOpenConversation]
+  );
 
   return (
     <View style={styles.root}>
-      {/* Gradient Header */}
-      <LinearGradient
-        colors={gradients.client}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.header, { paddingTop: insets.top + spacing.md }]}
-      >
+      {/* Editorial Warm Header */}
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
           <View style={styles.greetingBlock}>
-            <Text style={styles.greetingSub}>Hola, {user?.fullName ?? 'Cliente'}</Text>
-            <Text style={styles.greetingTitle}>Explora y consulta</Text>
+            <Text style={styles.greetingSub} numberOfLines={1}>
+              Hola, {user?.fullName ?? 'Cliente'}
+            </Text>
+            <Text style={styles.greetingTitle}>
+              {activeTab === 'catalog' ? 'Vitrina curada' : 'Mis consultas'}
+            </Text>
           </View>
 
           <View style={styles.topActions}>
             <RoleBadge role="client" compact />
             <Pressable
-              onPress={() => void logout()}
-              hitSlop={10}
-              style={styles.logoutBtn}
+              onPress={() => {
+                triggerLightImpact();
+                void logout();
+              }}
+              hitSlop={8}
+              pressRetentionOffset={14}
+              style={({ pressed }) => [
+                styles.logoutBtn,
+                pressed ? styles.logoutBtnPressed : undefined,
+              ]}
+              accessibilityRole="button"
               accessibilityLabel="Cerrar sesión"
             >
-              <LogOut size={18} color={colors.inkInverse} />
+              <LogOut size={18} color={colors.inkPrimary} />
             </Pressable>
           </View>
         </View>
 
-        {/* Segment switcher */}
+        {/* Sliding Editorial Segment Switcher */}
         <View style={styles.segmentWrap}>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.segmentPill, shadows.sm, indicatorStyle]}
+          />
+
           <Pressable
-            onPress={() => setActiveTab('catalog')}
-            style={[
-              styles.segmentItem,
-              activeTab === 'catalog' ? styles.segmentActive : undefined,
-            ]}
+            onLayout={handleSegmentLayout('catalog')}
+            onPress={() => handleSelectTab('catalog')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'catalog' }}
+            style={styles.segmentItem}
           >
-            <ShoppingBag
+            <LayoutGrid
               size={15}
               color={
-                activeTab === 'catalog' ? colors.primary : colors.inkInverse
+                activeTab === 'catalog'
+                  ? colors.inkPrimary
+                  : colors.inkSecondary
               }
             />
             <Text
@@ -166,15 +287,17 @@ export function ProductCatalogScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => setActiveTab('chats')}
-            style={[
-              styles.segmentItem,
-              activeTab === 'chats' ? styles.segmentActive : undefined,
-            ]}
+            onLayout={handleSegmentLayout('chats')}
+            onPress={() => handleSelectTab('chats')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'chats' }}
+            style={styles.segmentItem}
           >
             <MessageCircle
               size={15}
-              color={activeTab === 'chats' ? colors.primary : colors.inkInverse}
+              color={
+                activeTab === 'chats' ? colors.inkPrimary : colors.inkSecondary
+              }
             />
             <Text
               style={[
@@ -186,28 +309,44 @@ export function ProductCatalogScreen() {
             </Text>
             {totalUnread > 0 ? (
               <View style={styles.tabUnreadPill}>
-                <Text style={styles.tabUnreadText}>{totalUnread}</Text>
+                <Text style={styles.tabUnreadText}>
+                  {totalUnread > 99 ? '99+' : totalUnread}
+                </Text>
               </View>
             ) : null}
           </Pressable>
         </View>
-      </LinearGradient>
+      </View>
 
       {activeTab === 'catalog' ? (
         <View style={styles.flex}>
           {/* Search + Category Filters */}
           <View style={styles.filtersBlock}>
-            <View style={[styles.searchBox, shadows.sm]}>
+            <View
+              style={[
+                styles.searchBox,
+                searchFocused ? styles.searchBoxFocused : undefined,
+              ]}
+            >
               <Search size={18} color={colors.inkMuted} />
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder="Buscar productos o vendedores..."
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                placeholder="Buscar piezas o vendedores…"
                 placeholderTextColor={colors.inkMuted}
+                selectionColor={colors.primary}
+                cursorColor={colors.primary}
                 style={styles.searchInput}
               />
               {searchQuery.length > 0 ? (
-                <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                <Pressable
+                  onPress={() => setSearchQuery('')}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar búsqueda"
+                >
                   <X size={16} color={colors.inkMuted} />
                 </Pressable>
               ) : null}
@@ -216,6 +355,7 @@ export function ProductCatalogScreen() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.categoriesRow}
             >
               {categories.map((category) => {
@@ -223,7 +363,12 @@ export function ProductCatalogScreen() {
                 return (
                   <Pressable
                     key={category}
-                    onPress={() => setSelectedCategory(category)}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      setSelectedCategory(category);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.categoryChip,
                       isSelected ? styles.categoryChipActive : undefined,
@@ -245,13 +390,13 @@ export function ProductCatalogScreen() {
 
           {isLoadingProducts ? (
             <View style={styles.centerState}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.loadingText}>Cargando catálogo...</Text>
+              <ActivityIndicator size="large" color={colors.identity} />
+              <Text style={styles.loadingText}>Cargando vitrina…</Text>
             </View>
           ) : productsError ? (
             <EmptyState
               icon={<AlertCircle size={28} color={colors.danger} />}
-              title="Error al cargar productos"
+              title="Error al cargar el catálogo"
               description={productsError}
               actionLabel="Reintentar"
               onAction={() => void reloadProducts()}
@@ -265,31 +410,25 @@ export function ProductCatalogScreen() {
                 { paddingBottom: Math.max(insets.bottom, spacing.xl) },
               ]}
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               refreshControl={
                 <RefreshControl
                   refreshing={isRefreshingProducts}
                   onRefresh={() => void refreshProducts()}
-                  tintColor={colors.primary}
-                  colors={[colors.primary]}
+                  tintColor={colors.identity}
+                  colors={[colors.primary, colors.identity]}
                 />
               }
               ListEmptyComponent={
                 <EmptyState
-                  icon={<PackageSearch size={28} color={colors.primary} />}
+                  icon={<PackageSearch size={28} color={colors.inkPrimary} />}
                   title="Sin productos disponibles"
-                  description="No encontramos productos con este filtro. Si acabas de configurar Supabase, ejecuta supabase/seed.sql para cargar productos de muestra."
+                  description="No encontramos artículos con este filtro. Prueba otra categoría o limpia tu búsqueda."
                   actionLabel="Actualizar"
                   onAction={() => void reloadProducts()}
                 />
               }
-              renderItem={({ item, index }) => (
-                <ProductCard
-                  product={item}
-                  index={index}
-                  loading={openingProductId === item.id}
-                  onStartChat={(product) => void handleStartChat(product)}
-                />
-              )}
+              renderItem={renderProductItem}
             />
           )}
         </View>
@@ -297,8 +436,8 @@ export function ProductCatalogScreen() {
         <View style={styles.flex}>
           {isLoadingChats ? (
             <View style={styles.centerState}>
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.loadingText}>Cargando tus chats...</Text>
+              <ActivityIndicator size="large" color={colors.identity} />
+              <Text style={styles.loadingText}>Cargando tus consultas…</Text>
             </View>
           ) : chatsError ? (
             <EmptyState
@@ -324,27 +463,20 @@ export function ProductCatalogScreen() {
                 <RefreshControl
                   refreshing={isRefreshingChats}
                   onRefresh={() => void refreshChats()}
-                  tintColor={colors.primary}
-                  colors={[colors.primary]}
+                  tintColor={colors.identity}
+                  colors={[colors.primary, colors.identity]}
                 />
               }
               ListEmptyComponent={
                 <EmptyState
-                  icon={<MessageCircle size={28} color={colors.primary} />}
+                  icon={<MessageCircle size={28} color={colors.primaryInk} />}
                   title="Aún no tienes consultas"
-                  description="Selecciona cualquier producto del catálogo para conversar en tiempo real con su vendedor."
-                  actionLabel="Ver catálogo"
-                  onAction={() => setActiveTab('catalog')}
+                  description="Toca «Preguntar por este producto» en cualquier artículo de la vitrina para conversar en directo con su vendedor."
+                  actionLabel="Explorar vitrina"
+                  onAction={() => handleSelectTab('catalog')}
                 />
               }
-              renderItem={({ item, index }) => (
-                <ConversationCard
-                  conversation={item}
-                  index={index}
-                  perspective="client"
-                  onPress={handleOpenConversation}
-                />
-              )}
+              renderItem={renderConversationItem}
             />
           )}
         </View>
@@ -364,9 +496,10 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     gap: spacing.md,
+    backgroundColor: colors.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -376,35 +509,58 @@ const styles = StyleSheet.create({
   },
   greetingBlock: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   greetingSub: {
     ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.82)',
+    color: colors.inkSecondary,
   },
   greetingTitle: {
-    ...typography.title,
-    color: colors.inkInverse,
+    ...typography.display,
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.inkPrimary,
   },
   topActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 0,
   },
   logoutBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radii.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  logoutBtnPressed: {
+    opacity: 0.72,
+  },
   segmentWrap: {
+    position: 'relative',
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: colors.surfaceMuted,
     borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.border,
     padding: 4,
     gap: 4,
+  },
+  segmentPill: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 0,
+    backgroundColor: colors.surface,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   segmentItem: {
     flex: 1,
@@ -412,33 +568,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 9,
+    minHeight: 40,
     borderRadius: radii.sm,
   },
-  segmentActive: {
-    backgroundColor: colors.surface,
-  },
   segmentText: {
-    ...typography.caption,
-    color: colors.inkInverse,
-    fontWeight: '700',
+    ...typography.captionMedium,
+    color: colors.inkSecondary,
   },
   segmentTextActive: {
-    color: colors.primary,
+    ...typography.bodySemiBold,
+    fontSize: 13,
+    color: colors.inkPrimary,
   },
   tabUnreadPill: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     paddingHorizontal: 5,
-    backgroundColor: colors.danger,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabUnreadText: {
-    ...typography.micro,
+    ...typography.tabularMicro,
     fontSize: 10,
-    color: colors.inkInverse,
+    color: colors.inkOnAccent,
   },
   filtersBlock: {
     paddingTop: spacing.md,
@@ -449,17 +603,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
-    minHeight: 46,
+    minHeight: 48,
+  },
+  searchBoxFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    backgroundColor: colors.surfaceElevated,
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     ...typography.body,
-    fontSize: 14,
     color: colors.inkPrimary,
     paddingVertical: spacing.xs,
   },
@@ -471,19 +631,21 @@ const styles = StyleSheet.create({
   categoryChip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   categoryChipActive: {
-    backgroundColor: colors.inkPrimary,
-    borderColor: colors.inkPrimary,
+    backgroundColor: colors.identity,
+    borderColor: colors.identity,
   },
   categoryChipText: {
-    ...typography.caption,
+    ...typography.captionMedium,
+    fontSize: 12,
     color: colors.inkSecondary,
-    fontWeight: '600',
   },
   categoryChipTextActive: {
     color: colors.inkInverse,

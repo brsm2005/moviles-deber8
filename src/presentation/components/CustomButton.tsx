@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -10,23 +9,28 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
+  ReduceMotion,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 
 import {
   colors,
-  gradients,
+  motion,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import { triggerLightImpact } from '@/presentation/utils/haptics';
 
 type ButtonVariant =
   | 'primary'
   | 'vendor'
+  | 'identity'
   | 'secondary'
   | 'outline'
   | 'ghost'
@@ -43,9 +47,11 @@ interface CustomButtonProps {
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
   fullWidth?: boolean;
+  haptic?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function CustomButton({
@@ -58,68 +64,72 @@ export function CustomButton({
   leftIcon,
   rightIcon,
   fullWidth = true,
+  haptic = true,
   style,
 }: CustomButtonProps) {
+  const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const isDisabled = disabled || loading;
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    transform: [{ scale: scale.get() }],
   }));
 
   const handlePressIn = () => {
-    if (!isDisabled) {
-      scale.set(withSpring(0.97, { damping: 18, stiffness: 320 }));
+    if (isDisabled || reducedMotion) {
+      return;
     }
+    scale.set(
+      withTiming(0.97, {
+        duration: motion.pressDuration,
+        easing: EASE_OUT,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
   };
 
   const handlePressOut = () => {
-    scale.set(withSpring(1, { damping: 18, stiffness: 320 }));
+    if (reducedMotion) {
+      return;
+    }
+    scale.set(
+      withTiming(1, {
+        duration: motion.pressDuration,
+        easing: EASE_OUT,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+  };
+
+  const handlePress = () => {
+    if (haptic) {
+      triggerLightImpact();
+    }
+    onPress();
   };
 
   const sizeStyles = SIZE_MAP[size];
-  const isGradient = variant === 'primary' || variant === 'vendor';
-  const gradientColors =
-    variant === 'vendor' ? gradients.vendor : gradients.primary;
+  const isOliveFilled = variant === 'primary' || variant === 'vendor';
+  const isIdentityFilled = variant === 'identity';
 
-  const textColor = isGradient
-    ? colors.inkInverse
-    : variant === 'secondary'
-      ? colors.primary
+  const textColor = isOliveFilled
+    ? colors.inkOnAccent
+    : isIdentityFilled
+      ? colors.inkInverse
       : variant === 'danger'
         ? colors.danger
         : colors.inkPrimary;
 
-  const content = (
-    <View style={styles.innerRow}>
-      {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
-      ) : (
-        <>
-          {leftIcon ? <View style={styles.iconSlot}>{leftIcon}</View> : null}
-          <Text
-            style={[
-              styles.label,
-              size === 'sm' ? styles.labelSm : undefined,
-              { color: textColor },
-            ]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-          {rightIcon ? <View style={styles.iconSlot}>{rightIcon}</View> : null}
-        </>
-      )}
-    </View>
-  );
-
   return (
     <AnimatedPressable
-      onPress={onPress}
+      onPress={handlePress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       disabled={isDisabled}
+      hitSlop={6}
+      pressRetentionOffset={16}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={[
         animatedStyle,
@@ -128,36 +138,48 @@ export function CustomButton({
         style,
       ]}
     >
-      {isGradient ? (
-        <LinearGradient
-          colors={gradientColors}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.base, sizeStyles, shadows.md]}
-        >
-          {content}
-        </LinearGradient>
-      ) : (
-        <View
-          style={[
-            styles.base,
-            sizeStyles,
-            variant === 'secondary' ? styles.secondary : undefined,
-            variant === 'outline' ? styles.outline : undefined,
-            variant === 'ghost' ? styles.ghost : undefined,
-            variant === 'danger' ? styles.danger : undefined,
-          ]}
-        >
-          {content}
+      <View
+        style={[
+          styles.base,
+          sizeStyles,
+          isOliveFilled ? [styles.primary, shadows.sm] : undefined,
+          isIdentityFilled ? [styles.identity, shadows.sm] : undefined,
+          variant === 'secondary' ? styles.secondary : undefined,
+          variant === 'outline' ? styles.outline : undefined,
+          variant === 'ghost' ? styles.ghost : undefined,
+          variant === 'danger' ? styles.danger : undefined,
+        ]}
+      >
+        <View style={styles.innerRow}>
+          {loading ? (
+            <ActivityIndicator size="small" color={textColor} />
+          ) : (
+            <>
+              {leftIcon ? <View style={styles.iconSlot}>{leftIcon}</View> : null}
+              <Text
+                style={[
+                  styles.label,
+                  size === 'sm' ? styles.labelSm : undefined,
+                  { color: textColor },
+                ]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              {rightIcon ? (
+                <View style={styles.iconSlot}>{rightIcon}</View>
+              ) : null}
+            </>
+          )}
         </View>
-      )}
+      </View>
     </AnimatedPressable>
   );
 }
 
 const SIZE_MAP: Record<ButtonSize, ViewStyle> = {
   sm: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
   },
@@ -167,7 +189,7 @@ const SIZE_MAP: Record<ButtonSize, ViewStyle> = {
     borderRadius: radii.md,
   },
   lg: {
-    minHeight: 56,
+    minHeight: 54,
     paddingHorizontal: spacing.xl,
     borderRadius: radii.md,
   },
@@ -180,14 +202,23 @@ const styles = StyleSheet.create({
   base: {
     alignItems: 'center',
     justifyContent: 'center',
+    borderCurve: 'continuous',
+  },
+  primary: {
+    backgroundColor: colors.primary,
+  },
+  identity: {
+    backgroundColor: colors.identity,
   },
   secondary: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   outline: {
     backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    borderWidth: 1,
+    borderColor: colors.borderEditorial,
   },
   ghost: {
     backgroundColor: 'transparent',
@@ -195,24 +226,27 @@ const styles = StyleSheet.create({
   danger: {
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.28)',
+    borderColor: colors.dangerBorder,
   },
   disabled: {
-    opacity: 0.55,
+    opacity: 0.48,
   },
   innerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
+    flexShrink: 1,
   },
   iconSlot: {
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   label: {
-    ...typography.bodyMedium,
+    ...typography.bodySemiBold,
     fontSize: 15,
+    flexShrink: 1,
   },
   labelSm: {
     fontSize: 13,

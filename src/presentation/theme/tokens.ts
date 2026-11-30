@@ -1,49 +1,115 @@
-import { Platform, type ViewStyle } from 'react-native';
+import type { TextStyle, ViewStyle } from 'react-native';
 
-export const colors = {
-  background: '#F6F7FB',
-  surface: '#FFFFFF',
-  surfaceMuted: '#EEF1F8',
-  surfaceSubtle: '#F8FAFC',
+/**
+ * Boutique / Atelier Contemporáneo — Central Design Tokens
+ *
+ * Base Palette:
+ * - Beige Cálido (#E9DCC3): primary canvas & ink on dark surfaces
+ * - Marrón Profundo (#5B3A22): brand identity, primary ink, own bubbles, editorial borders
+ * - Verde Oliva (#6E7F2E): primary action CTA, availability/online/vendor badges, active indicators
+ *
+ * Derived Tonal Surfaces:
+ * - Crema Luminoso (#F5EFE4): elevated product cards & received chat bubbles
+ * - Arena Suave (#DFCEB0): inputs, chips, secondary containers & dividers
+ */
+export const palette = {
+  beige: '#E9DCC3',
+  cream: '#F5EFE4',
+  creamElevated: '#FAF6EE',
+  sand: '#DFCEB0',
+  sandDeep: '#D2BEA0',
+  sandBorder: '#C7AF8D',
 
-  inkPrimary: '#0F172A',
-  inkSecondary: '#475569',
-  inkMuted: '#94A3B8',
-  inkInverse: '#FFFFFF',
+  brown: '#5B3A22',
+  brownDeep: '#432917',
+  brownMuted: '#735139',
+  brownSubtle: '#86664E',
+  brownWash: 'rgba(91, 58, 34, 0.08)',
+  brownBorder: 'rgba(91, 58, 34, 0.16)',
 
-  border: '#E2E8F0',
-  borderSubtle: '#EEF2F7',
+  olive: '#6E7F2E',
+  oliveDeep: '#566522',
+  oliveInk: '#4A571C',
+  oliveSoft: '#E3E5CE',
+  oliveBorder: 'rgba(110, 127, 46, 0.28)',
 
-  primary: '#4F46E5',
-  primaryDark: '#3730A3',
-  primarySoft: '#EEF2FF',
+  terracotta: '#9E3829',
+  terracottaSoft: '#F1DDD6',
+  terracottaBorder: 'rgba(158, 56, 41, 0.24)',
 
-  clientAccent: '#4F46E5',
-  clientAccentEnd: '#2563EB',
-  clientSoft: '#EEF2FF',
-
-  vendorAccent: '#059669',
-  vendorAccentEnd: '#0D9488',
-  vendorSoft: '#ECFDF5',
-
-  success: '#10B981',
-  successSoft: '#D1FAE5',
-  warning: '#F59E0B',
-  warningSoft: '#FEF3C7',
-  danger: '#EF4444',
-  dangerSoft: '#FEE2E2',
-
-  chatReceivedBg: '#FFFFFF',
-  chatReceivedBorder: '#E5E9F2',
-  onlineDot: '#22C55E',
+  white: '#FFFFFF',
 } as const;
 
-export const gradients = {
-  primary: ['#4F46E5', '#2563EB'] as const,
-  client: ['#4F46E5', '#2563EB'] as const,
-  vendor: ['#059669', '#0D9488'] as const,
-  heroDark: ['#0F172A', '#1E293B', '#312E81'] as const,
-};
+export const colors = {
+  // Canvas & derived surfaces
+  background: palette.beige,
+  surface: palette.cream,
+  surfaceElevated: palette.creamElevated,
+  surfaceMuted: palette.sand,
+  surfaceSubtle: palette.sand,
+
+  // Ink / Typography (WCAG AA verified)
+  inkPrimary: palette.brown,
+  inkSecondary: palette.brownMuted,
+  inkMuted: palette.brownSubtle,
+  inkInverse: palette.beige,
+  inkOnAccent: palette.white,
+
+  // Borders
+  border: palette.sandDeep,
+  borderSubtle: palette.sand,
+  borderStrong: palette.sandBorder,
+  borderEditorial: palette.brownBorder,
+
+  // Brand & Actions
+  primary: palette.olive,
+  primaryDark: palette.oliveDeep,
+  primaryInk: palette.oliveInk,
+  primarySoft: palette.oliveSoft,
+  primaryBorder: palette.oliveBorder,
+
+  // Identity (Marrón Profundo)
+  identity: palette.brown,
+  identityDeep: palette.brownDeep,
+  identitySoft: palette.sand,
+
+  // Semantic roles (unified in the Boutique palette)
+  clientAccent: palette.brown,
+  clientSoft: palette.sand,
+  vendorAccent: palette.olive,
+  vendorInk: palette.oliveInk,
+  vendorSoft: palette.oliveSoft,
+
+  // Status feedback
+  success: palette.olive,
+  successInk: palette.oliveInk,
+  successSoft: palette.oliveSoft,
+  danger: palette.terracotta,
+  dangerSoft: palette.terracottaSoft,
+  dangerBorder: palette.terracottaBorder,
+
+  // Real-time Chat surfaces
+  chatOwnBg: palette.brown,
+  chatOwnText: palette.beige,
+  chatOwnMeta: 'rgba(233, 220, 195, 0.78)',
+  chatReceivedBg: palette.cream,
+  chatReceivedBorder: palette.sandDeep,
+  chatReceivedText: palette.brown,
+  onlineDot: palette.olive,
+} as const;
+
+export const fonts = {
+  editorialRegular: 'PlayfairDisplay_400Regular',
+  editorialItalic: 'PlayfairDisplay_400Regular_Italic',
+  editorialSemiBold: 'PlayfairDisplay_600SemiBold',
+  editorialSemiBoldItalic: 'PlayfairDisplay_600SemiBold_Italic',
+  editorialBold: 'PlayfairDisplay_700Bold',
+  editorialBoldItalic: 'PlayfairDisplay_700Bold_Italic',
+
+  sansRegular: 'Poppins_400Regular',
+  sansMedium: 'Poppins_500Medium',
+  sansSemiBold: 'Poppins_600SemiBold',
+} as const;
 
 export const spacing = {
   xxs: 4,
@@ -57,105 +123,173 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  sm: 10,
-  md: 14,
-  lg: 18,
+  xs: 8,
+  sm: 12,
+  md: 16,
+  lg: 20,
   xl: 24,
-  pill: 999,
+  pill: 9999,
 } as const;
 
+/**
+ * Typography Ramp
+ * Note: Static bundled font files carry their own weight — omit `fontWeight`
+ * when `fontFamily` is specified so iOS does not synthesize or fall back.
+ */
 export const typography = {
   display: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '800' as const,
-    letterSpacing: -0.6,
+    fontFamily: fonts.editorialBold,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.4,
+    color: colors.inkPrimary,
   },
   title: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '700' as const,
-    letterSpacing: -0.4,
+    fontFamily: fonts.editorialSemiBold,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.3,
+    color: colors.inkPrimary,
+  },
+  productTitle: {
+    fontFamily: fonts.editorialSemiBold,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+    color: colors.inkPrimary,
+  },
+  cardHeading: {
+    fontFamily: fonts.editorialSemiBold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.15,
+    color: colors.inkPrimary,
+  },
+  editorialPrice: {
+    fontFamily: fonts.editorialBold,
+    fontSize: 20,
+    lineHeight: 26,
+    fontVariant: ['tabular-nums'],
+    color: colors.inkPrimary,
+  },
+  editorialItalic: {
+    fontFamily: fonts.editorialItalic,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.inkSecondary,
   },
   heading: {
-    fontSize: 17,
-    lineHeight: 23,
-    fontWeight: '700' as const,
-    letterSpacing: -0.2,
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: colors.inkPrimary,
+  },
+  price: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 16,
+    lineHeight: 22,
+    fontVariant: ['tabular-nums'],
+    color: colors.inkPrimary,
   },
   body: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: '400' as const,
+    fontFamily: fonts.sansRegular,
+    fontSize: 14,
+    lineHeight: 21,
+    color: colors.inkPrimary,
   },
   bodyMedium: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: '600' as const,
+    fontFamily: fonts.sansMedium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.inkPrimary,
+  },
+  bodySemiBold: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.inkPrimary,
   },
   caption: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.inkSecondary,
+  },
+  captionMedium: {
+    fontFamily: fonts.sansMedium,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '500' as const,
+    color: colors.inkSecondary,
+  },
+  label: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    color: colors.inkPrimary,
   },
   micro: {
+    fontFamily: fonts.sansMedium,
     fontSize: 11,
     lineHeight: 15,
-    fontWeight: '600' as const,
     letterSpacing: 0.2,
+    color: colors.inkSecondary,
+  },
+  tabularMicro: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 11,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
+    color: colors.inkSecondary,
+  },
+} as const satisfies Record<string, TextStyle>;
+
+/**
+ * Warm editorial shadows using modern RN `boxShadow`.
+ * Always tinted with Marrón Profundo (#5B3A22), never cold black or neon halos.
+ */
+export const shadows: Record<'sm' | 'md' | 'lg', ViewStyle> = {
+  sm: {
+    boxShadow: '0px 2px 8px rgba(91, 58, 34, 0.06)',
+  },
+  md: {
+    boxShadow: '0px 6px 18px rgba(91, 58, 34, 0.09)',
+  },
+  lg: {
+    boxShadow: '0px 10px 28px rgba(91, 58, 34, 0.14)',
+  },
+};
+
+export const motion = {
+  pressDuration: 120,
+  fast: 160,
+  base: 240,
+  slow: 320,
+  springSettle: {
+    duration: 360,
+    dampingRatio: 0.88,
+  },
+  springSnappy: {
+    duration: 280,
+    dampingRatio: 0.85,
+  },
+  springBubble: {
+    duration: 300,
+    dampingRatio: 0.82,
+  },
+  springBounce: {
+    duration: 380,
+    dampingRatio: 0.78,
   },
 } as const;
 
-export const shadows: Record<'sm' | 'md' | 'lg', ViewStyle> = {
-  sm: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#0F172A',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.05,
-      shadowRadius: 6,
-    },
-    android: {
-      elevation: 2,
-    },
-    default: {
-      boxShadow: '0px 2px 6px rgba(15, 23, 42, 0.06)',
-    } as ViewStyle,
-  })!,
-  md: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#0F172A',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.08,
-      shadowRadius: 14,
-    },
-    android: {
-      elevation: 4,
-    },
-    default: {
-      boxShadow: '0px 6px 16px rgba(15, 23, 42, 0.08)',
-    } as ViewStyle,
-  })!,
-  lg: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#4F46E5',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.16,
-      shadowRadius: 20,
-    },
-    android: {
-      elevation: 7,
-    },
-    default: {
-      boxShadow: '0px 10px 24px rgba(79, 70, 229, 0.16)',
-    } as ViewStyle,
-  })!,
-};
-
 export const theme = {
+  palette,
   colors,
-  gradients,
+  fonts,
   spacing,
   radii,
   typography,
   shadows,
+  motion,
 } as const;

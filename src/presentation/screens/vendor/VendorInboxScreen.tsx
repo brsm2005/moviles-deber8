@@ -1,14 +1,12 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   AlertCircle,
   Inbox,
   LogOut,
-  Radio,
   Search,
   X,
 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -30,12 +28,14 @@ import {
 import { useAuth, useConversations } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
   radii,
-  shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerLightImpact,
+  triggerSelectionHaptic,
+} from '@/presentation/utils/haptics';
 
 type InboxFilter = 'all' | 'unread';
 type ConversationsState = ReturnType<typeof useConversations>;
@@ -77,6 +77,7 @@ function VendorInboxContent({
 
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
 
   const filteredConversations = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -102,76 +103,114 @@ function VendorInboxContent({
     });
   }, [conversations, filter, searchQuery]);
 
-  const handleOpenConversation = (conversation: Conversation) => {
+  const handleOpenConversation = useCallback((conversation: Conversation) => {
     router.push({
       pathname: '/(vendor)/chat/[conversationId]',
       params: { conversationId: conversation.id },
     });
-  };
+  }, []);
+
+  const renderConversationItem = useCallback(
+    ({ item, index }: { item: Conversation; index: number }) => (
+      <ConversationCard
+        conversation={item}
+        index={index}
+        perspective="vendor"
+        onPress={handleOpenConversation}
+      />
+    ),
+    [handleOpenConversation]
+  );
 
   return (
     <View style={styles.root}>
-      {/* Vendor Emerald Gradient Header */}
-      <LinearGradient
-        colors={gradients.vendor}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.header, { paddingTop: insets.top + spacing.md }]}
-      >
+      {/* Editorial Warm Header */}
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
           <View style={styles.greetingBlock}>
-            <Text style={styles.greetingSub}>
-              Panel de {user?.fullName ?? 'Vendedor'}
+            <Text style={styles.greetingSub} numberOfLines={1}>
+              Atelier de {user?.fullName ?? 'Vendedor'}
             </Text>
             <Text style={styles.greetingTitle}>Bandeja de consultas</Text>
           </View>
 
           <View style={styles.topActions}>
-            <RoleBadge role="vendor" compact />
+            <RoleBadge role="vendor" compact tone="solid" />
             <Pressable
-              onPress={() => void logout()}
-              hitSlop={10}
-              style={styles.logoutBtn}
+              onPress={() => {
+                triggerLightImpact();
+                void logout();
+              }}
+              hitSlop={8}
+              pressRetentionOffset={14}
+              style={({ pressed }) => [
+                styles.logoutBtn,
+                pressed ? styles.logoutBtnPressed : undefined,
+              ]}
+              accessibilityRole="button"
               accessibilityLabel="Cerrar sesión"
             >
-              <LogOut size={18} color={colors.inkInverse} />
+              <LogOut size={18} color={colors.inkPrimary} />
             </Pressable>
           </View>
         </View>
 
-        {/* Live Metrics Strip */}
-        <View style={styles.metricsRow}>
-          <View style={styles.metricCard}>
+        {/* Hairline Metrics Strip */}
+        <View style={styles.metricsStrip}>
+          <View style={styles.metricCell}>
             <Text style={styles.metricValue}>{conversations.length}</Text>
-            <Text style={styles.metricLabel}>Consultas</Text>
+            <Text style={styles.metricLabel}>Hilos activos</Text>
           </View>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{totalUnread}</Text>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
+            <Text
+              style={[
+                styles.metricValue,
+                totalUnread > 0 ? styles.metricValueAccent : undefined,
+              ]}
+            >
+              {totalUnread}
+            </Text>
             <Text style={styles.metricLabel}>Sin leer</Text>
           </View>
-          <View style={styles.metricCard}>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
             <View style={styles.liveRow}>
-              <Radio size={14} color="#A7F3D0" />
-              <Text style={styles.liveValue}>En vivo</Text>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveValue}>En línea</Text>
             </View>
-            <Text style={styles.metricLabel}>Realtime</Text>
+            <Text style={styles.metricLabel}>Tiempo real</Text>
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       {/* Search + Filter pills */}
       <View style={styles.controlsBlock}>
-        <View style={[styles.searchBox, shadows.sm]}>
+        <View
+          style={[
+            styles.searchBox,
+            searchFocused ? styles.searchBoxFocused : undefined,
+          ]}
+        >
           <Search size={18} color={colors.inkMuted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Filtrar por cliente o producto..."
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            placeholder="Filtrar por cliente o artículo…"
             placeholderTextColor={colors.inkMuted}
+            selectionColor={colors.primary}
+            cursorColor={colors.primary}
             style={styles.searchInput}
           />
           {searchQuery.length > 0 ? (
-            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar filtro"
+            >
               <X size={16} color={colors.inkMuted} />
             </Pressable>
           ) : null}
@@ -179,7 +218,12 @@ function VendorInboxContent({
 
         <View style={styles.filterPills}>
           <Pressable
-            onPress={() => setFilter('all')}
+            onPress={() => {
+              triggerSelectionHaptic();
+              setFilter('all');
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === 'all' }}
             style={[
               styles.pill,
               filter === 'all' ? styles.pillActive : undefined,
@@ -196,7 +240,12 @@ function VendorInboxContent({
           </Pressable>
 
           <Pressable
-            onPress={() => setFilter('unread')}
+            onPress={() => {
+              triggerSelectionHaptic();
+              setFilter('unread');
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === 'unread' }}
             style={[
               styles.pill,
               filter === 'unread' ? styles.pillActive : undefined,
@@ -216,8 +265,8 @@ function VendorInboxContent({
 
       {isLoading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={colors.vendorAccent} />
-          <Text style={styles.loadingText}>Sincronizando bandeja...</Text>
+          <ActivityIndicator size="large" color={colors.identity} />
+          <Text style={styles.loadingText}>Sincronizando bandeja…</Text>
         </View>
       ) : error ? (
         <EmptyState
@@ -233,26 +282,27 @@ function VendorInboxContent({
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={() => void refresh()}
-              tintColor={colors.vendorAccent}
-              colors={[colors.vendorAccent]}
+              tintColor={colors.identity}
+              colors={[colors.primary, colors.identity]}
             />
           }
           ListEmptyComponent={
             <EmptyState
-              icon={<Inbox size={28} color={colors.vendorAccent} />}
+              icon={<Inbox size={28} color={colors.primaryInk} />}
               title={
                 filter === 'unread'
-                  ? '¡Todo al día!'
-                  : 'Sin consultas de clientes todavía'
+                  ? 'Todo al día'
+                  : 'Sin consultas todavía'
               }
               description={
                 filter === 'unread'
                   ? 'Has respondido todos los mensajes pendientes.'
-                  : 'Cuando un cliente consulte sobre uno de tus productos, la conversación aparecerá aquí al instante.'
+                  : 'Cuando un cliente pregunte por uno de tus productos, el hilo aparecerá aquí al instante.'
               }
               actionLabel={filter === 'unread' ? 'Ver todas' : 'Actualizar'}
               onAction={() => {
@@ -264,14 +314,7 @@ function VendorInboxContent({
               }}
             />
           }
-          renderItem={({ item, index }) => (
-            <ConversationCard
-              conversation={item}
-              index={index}
-              perspective="vendor"
-              onPress={handleOpenConversation}
-            />
-          )}
+          renderItem={renderConversationItem}
         />
       )}
     </View>
@@ -286,9 +329,10 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     gap: spacing.md,
+    backgroundColor: colors.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -298,59 +342,90 @@ const styles = StyleSheet.create({
   },
   greetingBlock: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   greetingSub: {
     ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: colors.inkSecondary,
   },
   greetingTitle: {
-    ...typography.title,
-    color: colors.inkInverse,
+    ...typography.display,
+    fontSize: 26,
+    lineHeight: 32,
+    color: colors.inkPrimary,
   },
   topActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 0,
   },
   logoutBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radii.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
+  logoutBtnPressed: {
+    opacity: 0.72,
   },
-  metricCard: {
-    flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  metricsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
     borderRadius: radii.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm,
+  },
+  metricCell: {
+    flex: 1,
+    alignItems: 'center',
     gap: 2,
+    paddingHorizontal: spacing.xs,
+  },
+  metricDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: colors.borderSubtle,
   },
   metricValue: {
-    ...typography.heading,
-    color: colors.inkInverse,
-    fontWeight: '800',
+    ...typography.price,
+    fontSize: 18,
+    lineHeight: 22,
+    color: colors.inkPrimary,
+  },
+  metricValueAccent: {
+    color: colors.primaryInk,
   },
   liveRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    height: 22,
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.onlineDot,
   },
   liveValue: {
-    ...typography.bodyMedium,
-    color: colors.inkInverse,
-    fontWeight: '700',
+    ...typography.bodySemiBold,
+    fontSize: 13,
+    color: colors.primaryInk,
   },
   metricLabel: {
     ...typography.micro,
-    color: 'rgba(255, 255, 255, 0.82)',
+    fontSize: 10,
+    color: colors.inkMuted,
   },
   controlsBlock: {
     paddingHorizontal: spacing.lg,
@@ -361,17 +436,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
-    minHeight: 46,
+    minHeight: 48,
+  },
+  searchBoxFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    backgroundColor: colors.surfaceElevated,
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     ...typography.body,
-    fontSize: 14,
     color: colors.inkPrimary,
     paddingVertical: spacing.xs,
   },
@@ -382,19 +463,21 @@ const styles = StyleSheet.create({
   pill: {
     paddingHorizontal: 14,
     paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   pillActive: {
-    backgroundColor: colors.vendorAccent,
-    borderColor: colors.vendorAccent,
+    backgroundColor: colors.identity,
+    borderColor: colors.identity,
   },
   pillText: {
-    ...typography.caption,
+    ...typography.tabularMicro,
+    fontSize: 12,
     color: colors.inkSecondary,
-    fontWeight: '600',
   },
   pillTextActive: {
     color: colors.inkInverse,

@@ -1,13 +1,13 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Link, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Compass,
   Lock,
   Mail,
   ShieldCheck,
-  ShoppingBag,
   User as UserIcon,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -20,7 +20,11 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeInUp } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInUp,
+  ReduceMotion,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthError } from '@/domain/errors';
@@ -28,12 +32,16 @@ import { CustomButton, CustomInput } from '@/presentation/components';
 import { useAuth } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const CARD_ENTER = FadeInUp.duration(300)
+  .easing(EASE_OUT)
+  .reduceMotion(ReduceMotion.System);
 
 export function RegisterScreen() {
   const insets = useSafeAreaInsets();
@@ -55,7 +63,10 @@ export function RegisterScreen() {
         password,
       });
     } catch (err) {
-      if (err instanceof AuthError && err.code === 'EMAIL_CONFIRMATION_REQUIRED') {
+      if (
+        err instanceof AuthError &&
+        err.code === 'EMAIL_CONFIRMATION_REQUIRED'
+      ) {
         clearError();
         setConfirmationMessage(err.message);
       }
@@ -64,30 +75,29 @@ export function RegisterScreen() {
 
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={gradients.heroDark}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.hero, { paddingTop: insets.top + spacing.md }]}
-      >
+      <StatusBar style="light" />
+      <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={10}
-          style={styles.backPill}
+          style={({ pressed }) => [
+            styles.backPill,
+            pressed ? styles.backPillPressed : undefined,
+          ]}
+          accessibilityRole="button"
           accessibilityLabel="Volver a iniciar sesión"
         >
-          <ArrowLeft size={18} color={colors.inkInverse} />
+          <ArrowLeft size={16} color={colors.inkInverse} />
           <Text style={styles.backText}>Volver</Text>
         </Pressable>
 
         <View style={styles.heroCopy}>
           <Text style={styles.heroTitle}>Crea tu cuenta</Text>
           <Text style={styles.heroSubtitle}>
-            Regístrate como cliente para explorar el catálogo y chatear en vivo
-            con nuestros vendedores.
+            Explora el catálogo y conversa en tiempo real con cada vendedor.
           </Text>
         </View>
-      </LinearGradient>
+      </View>
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -101,20 +111,17 @@ export function RegisterScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Animated.View
-            entering={FadeInUp.duration(340)}
-            style={[styles.card, shadows.lg]}
-          >
+          <Animated.View entering={CARD_ENTER} style={[styles.card, shadows.lg]}>
             {/* Account type notice: public registration is strictly Client */}
             <View style={styles.accountTypeBox}>
               <View style={styles.accountTypeIcon}>
-                <ShoppingBag size={20} color={colors.clientAccent} />
+                <Compass size={20} color={colors.inkPrimary} strokeWidth={1.7} />
               </View>
               <View style={styles.accountTypeCopy}>
                 <View style={styles.accountTypeHeader}>
                   <Text style={styles.accountTypeTitle}>Cuenta de Cliente</Text>
                   <View style={styles.verifiedTag}>
-                    <ShieldCheck size={12} color={colors.clientAccent} />
+                    <ShieldCheck size={12} color={colors.primaryInk} />
                     <Text style={styles.verifiedTagText}>Registro público</Text>
                   </View>
                 </View>
@@ -127,15 +134,19 @@ export function RegisterScreen() {
 
             {confirmationMessage ? (
               <View style={styles.successBanner}>
-                <CheckCircle2 size={18} color={colors.success} />
-                <Text style={styles.successText}>{confirmationMessage}</Text>
+                <CheckCircle2 size={18} color={colors.primaryInk} />
+                <Text selectable style={styles.successText}>
+                  {confirmationMessage}
+                </Text>
               </View>
             ) : null}
 
             {error ? (
               <View style={styles.errorBanner}>
                 <AlertCircle size={18} color={colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
+                <Text selectable style={styles.errorText}>
+                  {error}
+                </Text>
               </View>
             ) : null}
 
@@ -192,7 +203,7 @@ export function RegisterScreen() {
             <View style={styles.footerRow}>
               <Text style={styles.footerPrompt}>¿Ya tienes una cuenta?</Text>
               <Link href="/(auth)/login" asChild>
-                <Pressable hitSlop={8}>
+                <Pressable hitSlop={10}>
                   <Text style={styles.footerLink}>Inicia sesión</Text>
                 </Pressable>
               </Link>
@@ -213,10 +224,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   hero: {
+    backgroundColor: colors.identity,
     paddingHorizontal: spacing.lg,
     paddingBottom: 56,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
     gap: spacing.md,
   },
   backPill: {
@@ -224,15 +236,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    minHeight: 38,
     borderRadius: radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(233, 220, 195, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(233, 220, 195, 0.24)',
+  },
+  backPillPressed: {
+    opacity: 0.75,
   },
   backText: {
-    ...typography.caption,
+    ...typography.captionMedium,
     color: colors.inkInverse,
-    fontWeight: '600',
   },
   heroCopy: {
     gap: 4,
@@ -242,9 +259,9 @@ const styles = StyleSheet.create({
     color: colors.inkInverse,
   },
   heroSubtitle: {
-    ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.78)',
-    lineHeight: 19,
+    ...typography.editorialItalic,
+    fontSize: 14,
+    color: colors.chatOwnMeta,
   },
   scrollContent: {
     paddingHorizontal: spacing.lg,
@@ -253,31 +270,34 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radii.xl,
+    borderCurve: 'continuous',
     padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
     gap: spacing.md,
   },
   accountTypeBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
-    backgroundColor: colors.clientSoft,
-    borderRadius: radii.lg,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
     padding: spacing.sm,
     borderWidth: 1,
-    borderColor: 'rgba(79, 70, 229, 0.18)',
+    borderColor: colors.border,
   },
   accountTypeIcon: {
     width: 40,
     height: 40,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   accountTypeCopy: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   accountTypeHeader: {
@@ -288,50 +308,56 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   accountTypeTitle: {
-    ...typography.bodyMedium,
-    fontSize: 14,
+    ...typography.bodySemiBold,
     color: colors.inkPrimary,
   },
   verifiedTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.vendorSoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
+    flexShrink: 0,
   },
   verifiedTagText: {
     ...typography.micro,
     fontSize: 10,
-    color: colors.clientAccent,
+    color: colors.primaryInk,
   },
   accountTypeDescription: {
     ...typography.micro,
     color: colors.inkSecondary,
-    fontWeight: '400',
-    lineHeight: 16,
   },
   successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.successSoft,
+    backgroundColor: colors.vendorSoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   successText: {
     flex: 1,
     ...typography.caption,
-    color: colors.vendorAccent,
+    color: colors.primaryInk,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
     padding: spacing.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
   },
   errorText: {
     flex: 1,
@@ -356,8 +382,7 @@ const styles = StyleSheet.create({
     color: colors.inkSecondary,
   },
   footerLink: {
-    ...typography.caption,
-    color: colors.primary,
-    fontWeight: '700',
+    ...typography.captionMedium,
+    color: colors.primaryInk,
   },
 });

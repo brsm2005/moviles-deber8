@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   AlertCircle,
   Package,
@@ -6,11 +5,10 @@ import {
   Search,
   X,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Platform,
   Pressable,
   RefreshControl,
@@ -19,15 +17,22 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  LinearTransition,
+  ReduceMotion,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Product } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
 import {
   EmptyState,
+  FeedbackToast,
   ProductFormModal,
   RoleBadge,
   VendorProductCard,
+  type ToastTone,
 } from '@/presentation/components';
 import type {
   ProductFormValues,
@@ -35,18 +40,28 @@ import type {
 } from '@/presentation/hooks';
 import {
   colors,
-  gradients,
   radii,
   shadows,
   spacing,
   typography,
 } from '@/presentation/theme';
+import {
+  triggerLightImpact,
+  triggerMediumImpact,
+  triggerSelectionHaptic,
+  triggerSuccessHaptic,
+} from '@/presentation/utils/haptics';
 
 type VendorProductsState = ReturnType<typeof useVendorProducts>;
 
 interface VendorProductsScreenProps {
   vendorProducts: VendorProductsState;
 }
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const LIST_LAYOUT = LinearTransition.duration(240)
+  .easing(EASE_OUT)
+  .reduceMotion(ReduceMotion.System);
 
 export function VendorProductsScreen({
   vendorProducts,
@@ -75,136 +90,232 @@ export function VendorProductsScreen({
 
   const [modalVisible, setModalVisible] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: ToastTone;
+  } | null>(null);
 
-  const handleOpenCreate = () => {
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, tone: ToastTone = 'success', flashProductId?: string) => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+
+      setToast({ message, tone });
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, 2600);
+
+      if (flashProductId) {
+        setHighlightedId(flashProductId);
+        highlightTimerRef.current = setTimeout(() => {
+          setHighlightedId(null);
+        }, 1050);
+      }
+    },
+    []
+  );
+
+  const handleOpenCreate = useCallback(() => {
+    triggerLightImpact();
     setEditingProduct(null);
     setModalVisible(true);
-  };
+  }, []);
 
-  const handleOpenEdit = (product: Product) => {
+  const handleOpenEdit = useCallback((product: Product) => {
     setEditingProduct(product);
     setModalVisible(true);
-  };
+  }, []);
 
   const handleSubmitForm = async (values: ProductFormValues) => {
     if (editingProduct) {
-      await updateProduct(editingProduct.id, values);
+      const updated = await updateProduct(editingProduct.id, values);
+      triggerSuccessHaptic();
+      showToast('Cambios guardados en tu vitrina', 'success', updated.id);
     } else {
-      await createProduct(values);
+      const created = await createProduct(values);
+      triggerSuccessHaptic();
+      showToast('Producto publicado en tu vitrina', 'success', created.id);
     }
   };
 
-  const handleToggleActive = async (product: Product) => {
-    try {
-      await toggleProductActive(product);
-    } catch (err) {
-      const message =
-        err instanceof DomainError
-          ? err.message
-          : 'No se pudo cambiar el estado del producto.';
-      Alert.alert('Error', message);
-    }
-  };
-
-  const confirmAndDelete = async (product: Product) => {
-    const performDelete = async () => {
+  const handleToggleActive = useCallback(
+    async (product: Product) => {
       try {
-        await deleteProduct(product.id);
+        const updated = await toggleProductActive(product);
+        triggerSuccessHaptic();
+        showToast(
+          updated.isActive
+            ? 'Artículo visible en vitrina'
+            : 'Artículo pausado temporalmente',
+          'success',
+          updated.id
+        );
       } catch (err) {
         const message =
           err instanceof DomainError
             ? err.message
-            : 'No se pudo eliminar el producto.';
-        Alert.alert('Error al eliminar', message);
+            : 'No se pudo cambiar el estado del producto.';
+        Alert.alert('Error', message);
       }
-    };
+    },
+    [showToast, toggleProductActive]
+  );
 
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const confirmed = window.confirm(
-        `¿Seguro que deseas eliminar "${product.name}"? Esta acción también eliminará sus conversaciones asociadas.`
-      );
-      if (confirmed) {
-        await performDelete();
+  const confirmAndDelete = useCallback(
+    async (product: Product) => {
+      const performDelete = async () => {
+        try {
+          await deleteProduct(product.id);
+          triggerMediumImpact();
+          showToast('Artículo eliminado del catálogo', 'neutral');
+        } catch (err) {
+          const message =
+            err instanceof DomainError
+              ? err.message
+              : 'No se pudo eliminar el producto.';
+          Alert.alert('Error al eliminar', message);
+        }
+      };
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const confirmed = window.confirm(
+          `¿Seguro que deseas eliminar "${product.name}"? Esta acción también eliminará sus conversaciones asociadas.`
+        );
+        if (confirmed) {
+          await performDelete();
+        }
+        return;
       }
-      return;
-    }
 
-    Alert.alert(
-      'Eliminar producto',
-      `¿Seguro que deseas eliminar "${product.name}"? Esta acción no se puede deshacer.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: () => {
-            void performDelete();
+      Alert.alert(
+        'Eliminar artículo',
+        `¿Seguro que deseas eliminar "${product.name}"? Esta acción no se puede deshacer.`,
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Eliminar',
+            style: 'destructive',
+            onPress: () => {
+              void performDelete();
+            },
           },
-        },
-      ]
-    );
-  };
+        ]
+      );
+    },
+    [deleteProduct, showToast]
+  );
+
+  const renderProductItem = useCallback(
+    ({ item, index }: { item: Product; index: number }) => (
+      <VendorProductCard
+        product={item}
+        index={index}
+        disabled={isMutating}
+        isHighlighted={highlightedId === item.id}
+        onEdit={handleOpenEdit}
+        onToggleActive={(prod) => void handleToggleActive(prod)}
+        onDelete={(prod) => void confirmAndDelete(prod)}
+      />
+    ),
+    [
+      confirmAndDelete,
+      handleOpenEdit,
+      handleToggleActive,
+      highlightedId,
+      isMutating,
+    ]
+  );
 
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={gradients.vendor}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.header, { paddingTop: insets.top + spacing.md }]}
-      >
+      {/* Editorial Warm Header */}
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
           <View style={styles.titleBlock}>
-            <Text style={styles.headerSub}>Gestión de catálogo</Text>
-            <Text style={styles.headerTitle}>Mis productos</Text>
+            <View style={styles.subRow}>
+              <Text style={styles.headerSub}>Gestión de vitrina</Text>
+              <RoleBadge role="vendor" compact />
+            </View>
+            <Text style={styles.headerTitle}>Mi catálogo</Text>
           </View>
 
-          <View style={styles.topActions}>
-            <RoleBadge role="vendor" compact />
-            <Pressable
-              onPress={handleOpenCreate}
-              style={({ pressed }) => [
-                styles.addButton,
-                pressed ? styles.pressed : undefined,
-              ]}
-              accessibilityLabel="Agregar nuevo producto"
-            >
-              <Plus size={16} color={colors.vendorAccent} />
-              <Text style={styles.addButtonText}>Nuevo</Text>
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={handleOpenCreate}
+            hitSlop={6}
+            pressRetentionOffset={14}
+            style={({ pressed }) => [
+              styles.addButton,
+              shadows.sm,
+              pressed ? styles.pressed : undefined,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Publicar nuevo producto"
+          >
+            <Plus size={16} color={colors.inkOnAccent} />
+            <Text style={styles.addButtonText}>Publicar</Text>
+          </Pressable>
         </View>
 
-        {/* Product metrics */}
-        <View style={styles.metricsRow}>
-          <View style={styles.metricCard}>
+        {/* Hairline Product Metrics */}
+        <View style={styles.metricsStrip}>
+          <View style={styles.metricCell}>
             <Text style={styles.metricValue}>{totalCount}</Text>
             <Text style={styles.metricLabel}>Total</Text>
           </View>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{activeCount}</Text>
-            <Text style={styles.metricLabel}>Activos</Text>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
+            <Text style={[styles.metricValue, styles.metricValueActive]}>
+              {activeCount}
+            </Text>
+            <Text style={styles.metricLabel}>Disponibles</Text>
           </View>
-          <View style={styles.metricCard}>
+          <View style={styles.metricDivider} />
+          <View style={styles.metricCell}>
             <Text style={styles.metricValue}>{pausedCount}</Text>
             <Text style={styles.metricLabel}>Pausados</Text>
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       {/* Search + Status Filter Pills */}
       <View style={styles.controlsBlock}>
-        <View style={[styles.searchBox, shadows.sm]}>
+        <View
+          style={[
+            styles.searchBox,
+            searchFocused ? styles.searchBoxFocused : undefined,
+          ]}
+        >
           <Search size={18} color={colors.inkMuted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Buscar en mis productos..."
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            placeholder="Buscar en mi catálogo…"
             placeholderTextColor={colors.inkMuted}
+            selectionColor={colors.primary}
+            cursorColor={colors.primary}
             style={styles.searchInput}
           />
           {searchQuery.length > 0 ? (
-            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
               <X size={16} color={colors.inkMuted} />
             </Pressable>
           ) : null}
@@ -214,7 +325,7 @@ export function VendorProductsScreen({
           {(
             [
               { key: 'all', label: `Todos (${totalCount})` },
-              { key: 'active', label: `Activos (${activeCount})` },
+              { key: 'active', label: `Disponibles (${activeCount})` },
               { key: 'paused', label: `Pausados (${pausedCount})` },
             ] as const
           ).map((tab) => {
@@ -222,7 +333,12 @@ export function VendorProductsScreen({
             return (
               <Pressable
                 key={tab.key}
-                onPress={() => setStatusFilter(tab.key)}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setStatusFilter(tab.key);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 style={[styles.pill, selected ? styles.pillActive : undefined]}
               >
                 <Text
@@ -241,8 +357,8 @@ export function VendorProductsScreen({
 
       {isLoading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={colors.vendorAccent} />
-          <Text style={styles.loadingText}>Cargando tus productos...</Text>
+          <ActivityIndicator size="large" color={colors.identity} />
+          <Text style={styles.loadingText}>Cargando tus productos…</Text>
         </View>
       ) : error ? (
         <EmptyState
@@ -253,34 +369,36 @@ export function VendorProductsScreen({
           onAction={() => void reload()}
         />
       ) : (
-        <FlatList
+        <Animated.FlatList
           data={products}
           keyExtractor={(item) => item.id}
+          itemLayoutAnimation={LIST_LAYOUT}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={() => void refresh()}
-              tintColor={colors.vendorAccent}
-              colors={[colors.vendorAccent]}
+              tintColor={colors.identity}
+              colors={[colors.primary, colors.identity]}
             />
           }
           ListEmptyComponent={
             <EmptyState
-              icon={<Package size={28} color={colors.vendorAccent} />}
+              icon={<Package size={28} color={colors.primaryInk} />}
               title={
                 totalCount === 0
-                  ? 'Aún no tienes productos'
+                  ? 'Aún no tienes artículos'
                   : 'Sin coincidencias'
               }
               description={
                 totalCount === 0
-                  ? 'Publica tu primer producto para que los clientes puedan consultarte en tiempo real.'
+                  ? 'Publica tu primera pieza para que los clientes puedan consultarte en tiempo real.'
                   : 'Prueba cambiando el filtro o los términos de búsqueda.'
               }
               actionLabel={
-                totalCount === 0 ? 'Crear producto' : 'Ver todos'
+                totalCount === 0 ? 'Publicar producto' : 'Ver todos'
               }
               onAction={() => {
                 if (totalCount === 0) {
@@ -292,16 +410,7 @@ export function VendorProductsScreen({
               }}
             />
           }
-          renderItem={({ item, index }) => (
-            <VendorProductCard
-              product={item}
-              index={index}
-              disabled={isMutating}
-              onEdit={handleOpenEdit}
-              onToggleActive={(prod) => void handleToggleActive(prod)}
-              onDelete={(prod) => void confirmAndDelete(prod)}
-            />
-          )}
+          renderItem={renderProductItem}
         />
       )}
 
@@ -311,6 +420,12 @@ export function VendorProductsScreen({
         submitting={isMutating}
         onClose={() => setModalVisible(false)}
         onSubmit={handleSubmitForm}
+      />
+
+      <FeedbackToast
+        message={toast?.message ?? null}
+        tone={toast?.tone ?? 'success'}
+        bottomOffset={spacing.xs}
       />
     </View>
   );
@@ -324,9 +439,10 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     gap: spacing.md,
+    backgroundColor: colors.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -336,58 +452,77 @@ const styles = StyleSheet.create({
   },
   titleBlock: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
-  headerSub: {
-    ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.85)',
-  },
-  headerTitle: {
-    ...typography.title,
-    color: colors.inkInverse,
-  },
-  topActions: {
+  subRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  headerSub: {
+    ...typography.caption,
+    color: colors.inkSecondary,
+  },
+  headerTitle: {
+    ...typography.display,
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.inkPrimary,
   },
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 6,
+    paddingHorizontal: 15,
+    minHeight: 44,
     borderRadius: radii.pill,
-    backgroundColor: colors.inkInverse,
+    backgroundColor: colors.primary,
+    flexShrink: 0,
   },
   addButtonText: {
-    ...typography.caption,
-    fontWeight: '700',
-    color: colors.vendorAccent,
+    ...typography.bodySemiBold,
+    fontSize: 13,
+    color: colors.inkOnAccent,
   },
   pressed: {
-    opacity: 0.78,
+    opacity: 0.8,
+    transform: [{ scale: 0.97 }],
   },
-  metricsRow: {
+  metricsStrip: {
     flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  metricCard: {
-    flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
     borderRadius: radii.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm,
+  },
+  metricCell: {
+    flex: 1,
+    alignItems: 'center',
     gap: 2,
+    paddingHorizontal: spacing.xs,
+  },
+  metricDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: colors.borderSubtle,
   },
   metricValue: {
-    ...typography.heading,
-    color: colors.inkInverse,
-    fontWeight: '800',
+    ...typography.price,
+    fontSize: 18,
+    lineHeight: 22,
+    color: colors.inkPrimary,
+  },
+  metricValueActive: {
+    color: colors.primaryInk,
   },
   metricLabel: {
     ...typography.micro,
-    color: 'rgba(255, 255, 255, 0.82)',
+    fontSize: 10,
+    color: colors.inkMuted,
   },
   controlsBlock: {
     paddingHorizontal: spacing.lg,
@@ -398,17 +533,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
-    minHeight: 46,
+    minHeight: 48,
+  },
+  searchBoxFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+    backgroundColor: colors.surfaceElevated,
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     ...typography.body,
-    fontSize: 14,
     color: colors.inkPrimary,
     paddingVertical: spacing.xs,
   },
@@ -419,21 +560,22 @@ const styles = StyleSheet.create({
   },
   pill: {
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   pillActive: {
-    backgroundColor: colors.vendorAccent,
-    borderColor: colors.vendorAccent,
+    backgroundColor: colors.identity,
+    borderColor: colors.identity,
   },
   pillText: {
-    ...typography.caption,
+    ...typography.tabularMicro,
     fontSize: 12,
     color: colors.inkSecondary,
-    fontWeight: '600',
   },
   pillTextActive: {
     color: colors.inkInverse,
@@ -441,7 +583,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xl,
+    paddingBottom: spacing.xxxl,
   },
   centerState: {
     flex: 1,

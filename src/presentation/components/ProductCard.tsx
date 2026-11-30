@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { MessageCircle, Package, Store } from 'lucide-react-native';
+import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import type { Product } from '@/domain/entities';
 import {
@@ -22,48 +22,74 @@ interface ProductCardProps {
   onStartChat: (product: Product) => void;
 }
 
-export function ProductCard({
+export const ProductCard = memo(function ProductCard({
   product,
-  index,
   loading = false,
   onStartChat,
 }: ProductCardProps) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const showImage = Boolean(product.imageUrl) && !imageFailed;
+  const isAvailable = product.stock > 0;
+
   return (
-    <Animated.View
-      entering={FadeInDown.delay(Math.min(index * 60, 300)).duration(320)}
-      style={[styles.card, shadows.md]}
-    >
+    <View style={[styles.card, shadows.md]}>
       <View style={styles.imageContainer}>
-        {product.imageUrl ? (
+        {showImage ? (
           <Image
-            source={{ uri: product.imageUrl }}
+            source={{ uri: product.imageUrl! }}
             style={styles.image}
             contentFit="cover"
-            transition={250}
+            transition={220}
+            onError={() => setImageFailed(true)}
           />
         ) : (
           <View style={styles.imageFallback}>
-            <Package size={36} color={colors.primary} />
+            <Package size={34} color={colors.inkMuted} strokeWidth={1.6} />
+            <Text style={styles.fallbackLabel}>Sin fotografía</Text>
           </View>
         )}
 
-        <View style={styles.categoryChip}>
-          <Text style={styles.categoryText}>{product.category}</Text>
-        </View>
+        <View style={styles.imageTopRow}>
+          <View style={styles.categoryChip}>
+            <Text style={styles.categoryText} numberOfLines={1}>
+              {product.category}
+            </Text>
+          </View>
 
-        <View style={styles.stockChip}>
           <View
             style={[
-              styles.stockDot,
-              {
-                backgroundColor:
-                  product.stock > 0 ? colors.success : colors.danger,
-              },
+              styles.availabilityBadge,
+              isAvailable
+                ? styles.availabilityBadgeActive
+                : styles.availabilityBadgeEmpty,
             ]}
-          />
-          <Text style={styles.stockText}>
-            {product.stock > 0 ? `${product.stock} disp.` : 'Agotado'}
-          </Text>
+          >
+            <View
+              style={[
+                styles.availabilityDot,
+                {
+                  backgroundColor: isAvailable
+                    ? colors.inkOnAccent
+                    : colors.danger,
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.availabilityText,
+                isAvailable
+                  ? styles.availabilityTextActive
+                  : styles.availabilityTextEmpty,
+              ]}
+              numberOfLines={1}
+            >
+              {isAvailable
+                ? product.stock === 1
+                  ? 'Disponible · 1 ud.'
+                  : `Disponible · ${product.stock}`
+                : 'Agotado'}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -72,45 +98,52 @@ export function ProductCard({
           <Text style={styles.title} numberOfLines={2}>
             {product.name}
           </Text>
-          <Text style={styles.price}>
+          <Text selectable style={styles.price}>
             {formatPrice(product.price, product.currency)}
           </Text>
         </View>
 
-        <Text style={styles.description} numberOfLines={2}>
-          {product.description}
-        </Text>
+        {product.description.trim().length > 0 ? (
+          <Text style={styles.description} numberOfLines={2}>
+            {product.description}
+          </Text>
+        ) : null}
+
+        <View style={styles.divider} />
 
         <View style={styles.vendorRow}>
-          <Store size={14} color={colors.vendorAccent} />
+          <View style={styles.vendorIconWrap}>
+            <Store size={13} color={colors.primaryInk} />
+          </View>
+          <Text style={styles.vendorPrefix}>Atelier ·</Text>
           <Text style={styles.vendorName} numberOfLines={1}>
             {product.vendorName}
           </Text>
         </View>
 
         <CustomButton
-          title="Consultar en vivo"
+          title="Preguntar por este producto"
           onPress={() => onStartChat(product)}
           loading={loading}
-          size="sm"
-          leftIcon={<MessageCircle size={16} color={colors.inkInverse} />}
+          variant="primary"
+          size="md"
+          leftIcon={<MessageCircle size={17} color={colors.inkOnAccent} />}
         />
       </View>
-    </Animated.View>
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
+    borderCurve: 'continuous',
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   imageContainer: {
-    height: 176,
+    height: 208,
     width: '100%',
     backgroundColor: colors.surfaceMuted,
     position: 'relative',
@@ -123,45 +156,69 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primarySoft,
+    gap: 6,
+    backgroundColor: colors.surfaceMuted,
   },
-  categoryChip: {
+  fallbackLabel: {
+    ...typography.micro,
+    color: colors.inkMuted,
+  },
+  imageTopRow: {
     position: 'absolute',
     top: spacing.sm,
     left: spacing.sm,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    paddingHorizontal: 10,
+    right: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  categoryChip: {
+    backgroundColor: 'rgba(91, 58, 34, 0.88)',
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: radii.pill,
+    maxWidth: '48%',
   },
   categoryText: {
     ...typography.micro,
     color: colors.inkInverse,
   },
-  stockChip: {
-    position: 'absolute',
-    top: spacing.sm,
-    right: spacing.sm,
+  availabilityBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.pill,
+    flexShrink: 0,
   },
-  stockDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  availabilityBadgeActive: {
+    backgroundColor: colors.primary,
   },
-  stockText: {
-    ...typography.micro,
-    color: colors.inkPrimary,
+  availabilityBadgeEmpty: {
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
+  availabilityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
+  },
+  availabilityText: {
+    ...typography.tabularMicro,
+  },
+  availabilityTextActive: {
+    color: colors.inkOnAccent,
+  },
+  availabilityTextEmpty: {
+    color: colors.danger,
   },
   body: {
     padding: spacing.md,
-    gap: spacing.xs,
+    gap: spacing.sm,
   },
   headerRow: {
     flexDirection: 'row',
@@ -171,28 +228,48 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-    ...typography.heading,
+    minWidth: 0,
+    ...typography.productTitle,
     color: colors.inkPrimary,
   },
   price: {
-    ...typography.heading,
-    color: colors.primary,
-    fontWeight: '800',
+    ...typography.price,
+    fontSize: 17,
+    color: colors.inkPrimary,
+    flexShrink: 0,
+    paddingTop: 2,
   },
   description: {
     ...typography.caption,
     color: colors.inkSecondary,
-    lineHeight: 19,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.borderSubtle,
   },
   vendorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: spacing.xxs,
+  },
+  vendorIconWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: radii.pill,
+    backgroundColor: colors.vendorSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  vendorPrefix: {
+    ...typography.micro,
+    color: colors.inkMuted,
+    flexShrink: 0,
   },
   vendorName: {
-    ...typography.caption,
-    color: colors.vendorAccent,
-    fontWeight: '600',
+    ...typography.captionMedium,
+    color: colors.inkPrimary,
+    flex: 1,
+    minWidth: 0,
   },
 });
