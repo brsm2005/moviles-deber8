@@ -13,7 +13,6 @@ import {
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -74,43 +73,44 @@ export function RegisterScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       <StatusBar style="light" />
-      <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          style={({ pressed }) => [
-            styles.backPill,
-            pressed ? styles.backPillPressed : undefined,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Volver a iniciar sesión"
-        >
-          <ArrowLeft size={16} color={colors.inkInverse} />
-          <Text style={styles.backText}>Volver</Text>
-        </Pressable>
-
-        <View style={styles.heroCopy}>
-          <Text style={styles.heroTitle}>Crea tu cuenta</Text>
-          <Text style={styles.heroSubtitle}>
-            Explora el catálogo y conversa en tiempo real con cada vendedor.
-          </Text>
-        </View>
-      </View>
-
-      <KeyboardAvoidingView
+      <ScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.md },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+        bounces={false}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, spacing.xl) },
-          ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.backPill,
+              pressed ? styles.backPillPressed : undefined,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Volver a iniciar sesión"
+          >
+            <ArrowLeft size={16} color={colors.inkInverse} />
+            <Text style={styles.backText}>Volver</Text>
+          </Pressable>
+
+          <View style={styles.heroCopy}>
+            <Text style={styles.heroTitle}>Crea tu cuenta</Text>
+            <Text style={styles.heroSubtitle}>
+              Explora el catálogo y conversa en tiempo real con cada vendedor.
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.cardWrap}>
           <Animated.View entering={CARD_ENTER} style={[styles.card, shadows.lg]}>
             {/* Account type notice: public registration is strictly Client */}
             <View style={styles.accountTypeBox}>
@@ -155,6 +155,7 @@ export function RegisterScreen() {
                 label="Nombre completo"
                 placeholder="Ej. María Fernanda López"
                 autoCapitalize="words"
+                returnKeyType="next"
                 value={fullName}
                 onChangeText={(value) => {
                   if (error) clearError();
@@ -169,6 +170,7 @@ export function RegisterScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoComplete="email"
+                returnKeyType="next"
                 value={email}
                 onChangeText={(value) => {
                   if (error) clearError();
@@ -182,6 +184,8 @@ export function RegisterScreen() {
                 placeholder="Mínimo 6 caracteres"
                 isPassword
                 autoCapitalize="none"
+                returnKeyType="done"
+                onSubmitEditing={() => void handleRegister()}
                 value={password}
                 onChangeText={(value) => {
                   if (error) clearError();
@@ -209,9 +213,9 @@ export function RegisterScreen() {
               </Link>
             </View>
           </Animated.View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -223,10 +227,13 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   hero: {
     backgroundColor: colors.identity,
     paddingHorizontal: spacing.lg,
-    paddingBottom: 56,
+    paddingBottom: spacing.xl,
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
     gap: spacing.md,
@@ -263,9 +270,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.chatOwnMeta,
   },
-  scrollContent: {
+  cardWrap: {
+    flex: 1,
+    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    marginTop: -32,
+    paddingVertical: spacing.lg,
   },
   card: {
     backgroundColor: colors.surface,

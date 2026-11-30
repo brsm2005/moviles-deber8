@@ -10,7 +10,6 @@ import {
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -60,34 +59,39 @@ export function LoginScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       <StatusBar style="light" />
-      <View style={[styles.hero, { paddingTop: insets.top + spacing.xl }]}>
-        <Animated.View entering={HERO_ENTER} style={styles.brand}>
-          <View style={styles.logoTile}>
-            <MessageSquareText size={26} color={colors.inkInverse} strokeWidth={1.7} />
-          </View>
-          <View style={styles.brandCopy}>
-            <Text style={styles.brandName}>MarketChat</Text>
-            <Text style={styles.brandTagline}>
-              Catálogo editorial y consultas directas
-            </Text>
-          </View>
-        </Animated.View>
-      </View>
-
-      <KeyboardAvoidingView
+      <ScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.md },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+        bounces={false}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, spacing.xl) },
-          ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={[styles.hero, { paddingTop: insets.top + spacing.xl }]}>
+          <Animated.View entering={HERO_ENTER} style={styles.brand}>
+            <View style={styles.logoTile}>
+              <MessageSquareText
+                size={26}
+                color={colors.inkInverse}
+                strokeWidth={1.7}
+              />
+            </View>
+            <View style={styles.brandCopy}>
+              <Text style={styles.brandName}>MarketChat</Text>
+              <Text style={styles.brandTagline}>
+                Catálogo editorial y consultas directas
+              </Text>
+            </View>
+          </Animated.View>
+        </View>
+
+        <View style={styles.cardWrap}>
           <Animated.View entering={CARD_ENTER} style={[styles.card, shadows.lg]}>
             <View style={styles.cardHeader}>
               <Text style={styles.title}>Bienvenido de nuevo</Text>
@@ -113,6 +117,7 @@ export function LoginScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoComplete="email"
+                returnKeyType="next"
                 value={email}
                 onChangeText={(value) => {
                   if (error) clearError();
@@ -126,6 +131,8 @@ export function LoginScreen() {
                 placeholder="••••••••"
                 isPassword
                 autoCapitalize="none"
+                returnKeyType="done"
+                onSubmitEditing={() => void handleLogin()}
                 value={password}
                 onChangeText={(value) => {
                   if (error) clearError();
@@ -154,9 +161,9 @@ export function LoginScreen() {
               </Link>
             </View>
           </Animated.View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -168,10 +175,13 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   hero: {
     backgroundColor: colors.identity,
     paddingHorizontal: spacing.xl,
-    paddingBottom: 68,
+    paddingBottom: spacing.xl,
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
   },
@@ -204,9 +214,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.chatOwnMeta,
   },
-  scrollContent: {
+  cardWrap: {
+    flex: 1,
+    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    marginTop: -40,
+    paddingVertical: spacing.xl,
   },
   card: {
     backgroundColor: colors.surface,

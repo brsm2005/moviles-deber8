@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -230,7 +231,7 @@ export function ProductCatalogScreen() {
   );
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       {/* Editorial Warm Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
@@ -424,6 +425,8 @@ export function ProductCatalogScreen() {
               ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              automaticallyAdjustKeyboardInsets
               refreshControl={
                 <RefreshControl
                   refreshing={isRefreshingProducts}
@@ -543,7 +546,7 @@ export function ProductCatalogScreen() {
           )}
         </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

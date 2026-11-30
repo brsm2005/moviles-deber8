@@ -13,7 +13,6 @@ import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -180,10 +179,7 @@ function ProductFormContent({
   const hasPreview = isValidImageUrl(imageUrl) && !previewFailed;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       <View
         style={[
           styles.header,
@@ -216,11 +212,14 @@ function ProductFormContent({
       </View>
 
       <ScrollView
+        style={styles.flex}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom, spacing.xl) },
+          { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.lg },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {/* Image Preview */}
@@ -421,6 +420,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',

@@ -10,6 +10,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -123,7 +124,7 @@ function VendorInboxContent({
   );
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       {/* Editorial Warm Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
@@ -283,6 +284,8 @@ function VendorInboxContent({
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -317,7 +320,7 @@ function VendorInboxContent({
           renderItem={renderConversationItem}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

@@ -30,7 +30,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Message, UserRole } from '@/domain/entities';
-import { useAuth, useChat } from '@/presentation/hooks';
+import { useAuth, useChat, useKeyboardVisible } from '@/presentation/hooks';
 import {
   colors,
   motion,
@@ -71,6 +71,7 @@ export function ChatRoomView({
 }: ChatRoomViewProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const keyboardVisible = useKeyboardVisible();
   const { user } = useAuth();
   const {
     conversation,
@@ -113,7 +114,7 @@ export function ChatRoomView({
       }, 90);
       return () => clearTimeout(timer);
     }
-  }, [messages.length, typingUser]);
+  }, [keyboardVisible, messages.length, typingUser]);
 
   const handleTextChange = (text: string) => {
     setDraft(text);
@@ -181,7 +182,10 @@ export function ChatRoomView({
   );
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <KeyboardAvoidingView
+      style={[styles.root, { paddingTop: insets.top }]}
+      behavior="padding"
+    >
       {/* Editorial Top Header */}
       <View style={styles.header}>
         <Pressable
@@ -228,11 +232,7 @@ export function ChatRoomView({
         }
       />
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
-      >
+      <View style={styles.flex}>
         {isLoading ? (
           <View style={styles.centerState}>
             <ActivityIndicator size="large" color={colors.identity} />
@@ -322,7 +322,11 @@ export function ChatRoomView({
         <View
           style={[
             styles.composerBar,
-            { paddingBottom: Math.max(insets.bottom, spacing.sm) },
+            {
+              paddingBottom: keyboardVisible
+                ? spacing.xs
+                : Math.max(insets.bottom, spacing.sm),
+            },
           ]}
         >
           <View
@@ -385,8 +389,8 @@ export function ChatRoomView({
             </View>
           </AnimatedPressable>
         </View>
-      </KeyboardAvoidingView>
-    </View>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 

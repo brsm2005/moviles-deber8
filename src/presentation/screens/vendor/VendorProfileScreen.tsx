@@ -14,7 +14,6 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -83,58 +82,61 @@ export function VendorProfileScreen({
   };
 
   return (
-    <View style={styles.root}>
-      {/* Editorial Warm Profile Header */}
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <View style={styles.profileHeaderRow}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {getInitials(user?.fullName ?? 'Vendedor')}
-            </Text>
-          </View>
-
-          <View style={styles.profileInfo}>
-            <View style={styles.nameRow}>
-              <Text style={styles.profileName} numberOfLines={1}>
-                {user?.fullName ?? 'Vendedor'}
-              </Text>
-              <RoleBadge role="vendor" compact tone="solid" />
-            </View>
-            <Text selectable style={styles.profileEmail} numberOfLines={1}>
-              {user?.email ?? ''}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.metricsStrip}>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricValue}>{productsCount}</Text>
-            <Text style={styles.metricLabel}>Artículos</Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metricCell}>
-            <Text style={styles.metricValue}>{conversationsCount}</Text>
-            <Text style={styles.metricLabel}>Consultas</Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metricCell}>
-            <Text style={[styles.metricValue, styles.metricValueAccent]}>
-              {vendors.length}
-            </Text>
-            <Text style={styles.metricLabel}>Equipo</Text>
-          </View>
-        </View>
-      </View>
-
-      <KeyboardAvoidingView
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
+      <ScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        contentContainerStyle={[
+          styles.scrollRoot,
+          { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.lg },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        {/* Editorial Warm Profile Header */}
+        <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+          <View style={styles.profileHeaderRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {getInitials(user?.fullName ?? 'Vendedor')}
+              </Text>
+            </View>
+
+            <View style={styles.profileInfo}>
+              <View style={styles.nameRow}>
+                <Text style={styles.profileName} numberOfLines={1}>
+                  {user?.fullName ?? 'Vendedor'}
+                </Text>
+                <RoleBadge role="vendor" compact tone="solid" />
+              </View>
+              <Text selectable style={styles.profileEmail} numberOfLines={1}>
+                {user?.email ?? ''}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.metricsStrip}>
+            <View style={styles.metricCell}>
+              <Text style={styles.metricValue}>{productsCount}</Text>
+              <Text style={styles.metricLabel}>Artículos</Text>
+            </View>
+            <View style={styles.metricDivider} />
+            <View style={styles.metricCell}>
+              <Text style={styles.metricValue}>{conversationsCount}</Text>
+              <Text style={styles.metricLabel}>Consultas</Text>
+            </View>
+            <View style={styles.metricDivider} />
+            <View style={styles.metricCell}>
+              <Text style={[styles.metricValue, styles.metricValueAccent]}>
+                {vendors.length}
+              </Text>
+              <Text style={styles.metricLabel}>Equipo</Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.scrollContent}>
           {/* Private Vendor Creation Card */}
           <View style={[styles.card, shadows.sm]}>
             <View style={styles.cardTitleRow}>
@@ -295,9 +297,9 @@ export function VendorProfileScreen({
             leftIcon={<LogOut size={17} color={colors.danger} />}
             onPress={() => void logout()}
           />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -308,6 +310,9 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  scrollRoot: {
+    flexGrow: 1,
   },
   header: {
     paddingHorizontal: spacing.lg,

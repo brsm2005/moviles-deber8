@@ -3,7 +3,11 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useConversations, useVendorProducts } from '@/presentation/hooks';
+import {
+  useConversations,
+  useKeyboardVisible,
+  useVendorProducts,
+} from '@/presentation/hooks';
 import {
   colors,
   radii,
@@ -20,6 +24,7 @@ type VendorTab = 'inbox' | 'products' | 'profile';
 
 export function VendorDashboardScreen() {
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const [activeTab, setActiveTab] = useState<VendorTab>('inbox');
 
   const conversationsState = useConversations();
@@ -47,13 +52,14 @@ export function VendorDashboardScreen() {
         )}
       </View>
 
-      {/* Editorial Bottom Tab Navigation */}
-      <View
-        style={[
-          styles.tabBar,
-          { paddingBottom: Math.max(insets.bottom, spacing.xs) },
-        ]}
-      >
+      {/* Editorial Bottom Tab Navigation (hidden while typing to maximize viewport) */}
+      {!keyboardVisible ? (
+        <View
+          style={[
+            styles.tabBar,
+            { paddingBottom: Math.max(insets.bottom, spacing.xs) },
+          ]}
+        >
         <Pressable
           onPress={() => handleTabPress('inbox')}
           style={styles.tabItem}
@@ -150,6 +156,7 @@ export function VendorDashboardScreen() {
           </Text>
         </Pressable>
       </View>
+      ) : null}
     </View>
   );
 }

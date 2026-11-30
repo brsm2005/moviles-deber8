@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -239,7 +240,7 @@ export function VendorProductsScreen({
   );
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
       {/* Editorial Warm Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <View style={styles.topBar}>
@@ -376,6 +377,8 @@ export function VendorProductsScreen({
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -427,7 +430,7 @@ export function VendorProductsScreen({
         tone={toast?.tone ?? 'success'}
         bottomOffset={spacing.xs}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
