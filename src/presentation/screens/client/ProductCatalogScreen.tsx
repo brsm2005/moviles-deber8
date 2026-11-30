@@ -6,6 +6,7 @@ import {
   MessageCircle,
   PackageSearch,
   Search,
+  Store,
   X,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
@@ -24,6 +25,7 @@ import {
 } from 'react-native';
 import Animated, {
   Easing,
+  FadeIn,
   ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
@@ -36,9 +38,10 @@ import type { Conversation, Product } from '@/domain/entities';
 import { DomainError } from '@/domain/errors';
 import {
   ConversationCard,
+  CustomButton,
   EmptyState,
-  ProductCard,
   RoleBadge,
+  SkewedProductCarousel,
 } from '@/presentation/components';
 import { useDependencies } from '@/presentation/context';
 import { useAuth, useConversations, useProducts } from '@/presentation/hooks';
@@ -54,6 +57,7 @@ import {
   triggerLightImpact,
   triggerSelectionHaptic,
 } from '@/presentation/utils/haptics';
+import { formatPrice } from '@/shared';
 
 type ClientTab = 'catalog' | 'chats';
 
@@ -63,6 +67,7 @@ interface SegmentLayout {
 }
 
 const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+const SPOTLIGHT_ENTER = FadeIn.duration(200).reduceMotion(ReduceMotion.System);
 
 export function ProductCatalogScreen() {
   const insets = useSafeAreaInsets();
@@ -95,6 +100,7 @@ export function ProductCatalogScreen() {
   } = useConversations();
 
   const [activeTab, setActiveTab] = useState<ClientTab>('catalog');
+  const [activeProductIndex, setActiveProductIndex] = useState(0);
   const [searchFocused, setSearchFocused] = useState(false);
   const [openingProductId, setOpeningProductId] = useState<string | null>(null);
   const [tabLayouts, setTabLayouts] = useState<
@@ -103,6 +109,11 @@ export function ProductCatalogScreen() {
 
   const indicatorX = useSharedValue(0);
   const indicatorW = useSharedValue(0);
+
+  // Keep active carousel index valid whenever filters change
+  const safeProductIndex =
+    products.length > 0 ? Math.min(activeProductIndex, products.length - 1) : 0;
+  const focusedProduct: Product | null = products[safeProductIndex] ?? null;
 
   useEffect(() => {
     const activeLayout = tabLayouts[activeTab];
@@ -157,6 +168,17 @@ export function ProductCatalogScreen() {
     }
   };
 
+  const handleSearchChange = (text: string) => {
+    setActiveProductIndex(0);
+    setSearchQuery(text);
+  };
+
+  const handleCategoryChange = (category: string) => {
+    triggerSelectionHaptic();
+    setActiveProductIndex(0);
+    setSelectedCategory(category);
+  };
+
   const handleStartChat = useCallback(
     async (product: Product) => {
       if (!user) {
@@ -194,18 +216,6 @@ export function ProductCatalogScreen() {
       params: { conversationId: conversation.id },
     });
   }, []);
-
-  const renderProductItem = useCallback(
-    ({ item, index }: { item: Product; index: number }) => (
-      <ProductCard
-        product={item}
-        index={index}
-        loading={openingProductId === item.id}
-        onStartChat={(product) => void handleStartChat(product)}
-      />
-    ),
-    [handleStartChat, openingProductId]
-  );
 
   const renderConversationItem = useCallback(
     ({ item, index }: { item: Conversation; index: number }) => (
@@ -331,7 +341,7 @@ export function ProductCatalogScreen() {
               <Search size={18} color={colors.inkMuted} />
               <TextInput
                 value={searchQuery}
-                onChangeText={setSearchQuery}
+                onChangeText={handleSearchChange}
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setSearchFocused(false)}
                 placeholder="Buscar piezas o vendedores…"
@@ -342,7 +352,7 @@ export function ProductCatalogScreen() {
               />
               {searchQuery.length > 0 ? (
                 <Pressable
-                  onPress={() => setSearchQuery('')}
+                  onPress={() => handleSearchChange('')}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel="Limpiar búsqueda"
@@ -363,10 +373,7 @@ export function ProductCatalogScreen() {
                 return (
                   <Pressable
                     key={category}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setSelectedCategory(category);
-                    }}
+                    onPress={() => handleCategoryChange(category)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
                     style={[
@@ -401,12 +408,18 @@ export function ProductCatalogScreen() {
               actionLabel="Reintentar"
               onAction={() => void reloadProducts()}
             />
+          ) : products.length === 0 ? (
+            <EmptyState
+              icon={<PackageSearch size={28} color={colors.inkPrimary} />}
+              title="Sin productos disponibles"
+              description="No encontramos artículos con este filtro. Prueba otra categoría o limpia tu búsqueda."
+              actionLabel="Actualizar"
+              onAction={() => void reloadProducts()}
+            />
           ) : (
-            <FlatList
-              data={products}
-              keyExtractor={(item) => item.id}
+            <ScrollView
               contentContainerStyle={[
-                styles.listContent,
+                styles.carouselScrollContent,
                 { paddingBottom: Math.max(insets.bottom, spacing.xl) },
               ]}
               showsVerticalScrollIndicator={false}
@@ -419,17 +432,66 @@ export function ProductCatalogScreen() {
                   colors={[colors.primary, colors.identity]}
                 />
               }
-              ListEmptyComponent={
-                <EmptyState
-                  icon={<PackageSearch size={28} color={colors.inkPrimary} />}
-                  title="Sin productos disponibles"
-                  description="No encontramos artículos con este filtro. Prueba otra categoría o limpia tu búsqueda."
-                  actionLabel="Actualizar"
-                  onAction={() => void reloadProducts()}
-                />
-              }
-              renderItem={renderProductItem}
-            />
+            >
+              {/* 3D Skewed Product Carousel (from components/img/SkewedProductCarousel) */}
+              <SkewedProductCarousel
+                products={products}
+                activeIndex={safeProductIndex}
+                onActiveIndexChange={setActiveProductIndex}
+                onSelectProduct={(product) => void handleStartChat(product)}
+                loadingProductId={openingProductId}
+                autoPlay
+                interval={4500}
+              />
+
+              {/* Active Product Editorial Details + Direct Chat CTA */}
+              {focusedProduct ? (
+                <Animated.View
+                  key={focusedProduct.id}
+                  entering={SPOTLIGHT_ENTER}
+                  style={[styles.spotlightCard, shadows.sm]}
+                >
+                  <View style={styles.spotlightTopRow}>
+                    <View style={styles.spotlightVendorRow}>
+                      <View style={styles.vendorIconWrap}>
+                        <Store size={13} color={colors.primaryInk} />
+                      </View>
+                      <Text style={styles.vendorName} numberOfLines={1}>
+                        {focusedProduct.vendorName}
+                      </Text>
+                    </View>
+
+                    <Text selectable style={styles.spotlightPrice}>
+                      {formatPrice(
+                        focusedProduct.price,
+                        focusedProduct.currency
+                      )}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.spotlightTitle} numberOfLines={2}>
+                    {focusedProduct.name}
+                  </Text>
+
+                  {focusedProduct.description.trim().length > 0 ? (
+                    <Text style={styles.spotlightDescription} numberOfLines={3}>
+                      {focusedProduct.description}
+                    </Text>
+                  ) : null}
+
+                  <CustomButton
+                    title="Preguntar por este producto"
+                    onPress={() => void handleStartChat(focusedProduct)}
+                    loading={openingProductId === focusedProduct.id}
+                    variant="primary"
+                    size="md"
+                    leftIcon={
+                      <MessageCircle size={17} color={colors.inkOnAccent} />
+                    }
+                  />
+                </Animated.View>
+              ) : null}
+            </ScrollView>
           )}
         </View>
       ) : (
@@ -649,6 +711,65 @@ const styles = StyleSheet.create({
   },
   categoryChipTextActive: {
     color: colors.inkInverse,
+  },
+  carouselScrollContent: {
+    paddingTop: spacing.xs,
+    gap: spacing.md,
+  },
+  spotlightCard: {
+    marginHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  spotlightTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  spotlightVendorRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  vendorIconWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: radii.pill,
+    backgroundColor: colors.vendorSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  vendorName: {
+    ...typography.captionMedium,
+    color: colors.inkSecondary,
+    flex: 1,
+    minWidth: 0,
+  },
+  spotlightPrice: {
+    ...typography.price,
+    fontSize: 17,
+    color: colors.inkPrimary,
+    flexShrink: 0,
+  },
+  spotlightTitle: {
+    ...typography.productTitle,
+    fontSize: 20,
+    lineHeight: 26,
+    color: colors.inkPrimary,
+  },
+  spotlightDescription: {
+    ...typography.caption,
+    color: colors.inkSecondary,
+    marginBottom: spacing.xs,
   },
   listContent: {
     paddingHorizontal: spacing.lg,

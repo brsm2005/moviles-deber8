@@ -1,171 +1,737 @@
-'use client';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MessageCircle,
+  Package,
+} from 'lucide-react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  Extrapolation,
+  ReduceMotion,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import type { Product } from '@/domain/entities';
+import {
+  colors,
+  motion,
+  palette,
+  radii,
+  shadows,
+  spacing,
+  typography,
+} from '@/presentation/theme';
+import {
+  triggerLightImpact,
+  triggerSelectionHaptic,
+} from '@/presentation/utils/haptics';
+import { formatPrice } from '@/shared';
 
-export interface ProductItem {
-  id: string | number;
-  name: string;
-  price: string;
-  image: string;
-  category?: string;
-}
-
-interface SkewedProductCarouselProps {
-  products: ProductItem[];
+export interface SkewedProductCarouselProps {
+  products: Product[];
+  activeIndex: number;
+  onActiveIndexChange: (index: number) => void;
+  onSelectProduct?: (product: Product) => void;
   autoPlay?: boolean;
   interval?: number;
-  onSelectProduct?: (product: ProductItem) => void;
+  loadingProductId?: string | null;
 }
 
-export default function SkewedProductCarousel({
-  products,
-  autoPlay = true,
-  interval = 4000,
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const SCRIM_COLORS = [
+  'transparent',
+  'rgba(67, 41, 23, 0.24)',
+  'rgba(67, 41, 23, 0.90)',
+] as const;
+
+function getRelativeOffset(index: number, active: number, total: number): number {
+  'worklet';
+  if (total <= 1) return 0;
+  let diff = index - active;
+  if (diff > total / 2) diff -= total;
+  if (diff < -total / 2) diff += total;
+  return diff;
+}
+
+interface SkewedCardProps {
+  product: Product;
+  index: number;
+  activeIndex: number;
+  total: number;
+  cardWidth: number;
+  cardHeight: number;
+  horizontalStep: number;
+  dragProgress: SharedValue<number>;
+  reducedMotion: boolean;
+  isLoading: boolean;
+  onFocusCard: (index: number) => void;
+  onSelectProduct?: (product: Product) => void;
+}
+
+const SkewedCard = memo(function SkewedCard({
+  product,
+  index,
+  activeIndex,
+  total,
+  cardWidth,
+  cardHeight,
+  horizontalStep,
+  dragProgress,
+  reducedMotion,
+  isLoading,
+  onFocusCard,
   onSelectProduct,
-}: SkewedProductCarouselProps) {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
+}: SkewedCardProps) {
+  const [imageFailed, setImageFailed] = useState(false);
 
-  const total = products.length;
+  const rawOffset = getRelativeOffset(index, activeIndex, total);
+  const absOffset = Math.abs(rawOffset);
+  const isCenter = rawOffset === 0;
+  const isVisible = absOffset <= 2;
 
-  const handleNext = useCallback(() => {
-    setActiveIndex((prev) => (prev + 1) % total);
-  }, [total]);
-
-  const handlePrev = () => {
-    setActiveIndex((prev) => (prev - 1 + total) % total);
-  };
+  const animatedOffset = useSharedValue(rawOffset);
 
   useEffect(() => {
-    if (!autoPlay || isHovered || total <= 1) return;
-    const timer = setInterval(handleNext, interval);
-    return () => clearInterval(timer);
-  }, [autoPlay, isHovered, interval, total, handleNext]);
+    if (reducedMotion) {
+      animatedOffset.set(
+        withTiming(rawOffset, {
+          duration: motion.fast,
+          easing: EASE_OUT,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+      return;
+    }
 
-  // Calcula la distancia circular más corta entre cada tarjeta y la central
-  const getRelativeOffset = (index: number) => {
-    let diff = index - activeIndex;
-    if (diff > total / 2) diff -= total;
-    if (diff < -total / 2) diff += total;
-    return diff;
-  };
+    animatedOffset.set(
+      withSpring(rawOffset, {
+        duration: 420,
+        dampingRatio: 0.86,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+  }, [animatedOffset, rawOffset, reducedMotion]);
+
+  const cardAnimatedStyle = useAnimatedStyle(() => {
+    // Combine current settled offset with live horizontal drag fraction
+    const effective = animatedOffset.get() + dragProgress.get();
+    const absEff = Math.abs(effective);
+
+    const translateX = effective * horizontalStep;
+    const rotateDeg = reducedMotion
+      ? 0
+      : interpolate(
+          effective,
+          [-2, -1, 0, 1, 2],
+          [32, 28, 0, -28, -32],
+          Extrapolation.CLAMP
+        );
+    const scale = interpolate(
+      absEff,
+      [0, 1, 2, 3],
+      [1, 0.88, 0.76, 0.68],
+      Extrapolation.CLAMP
+    );
+    const opacity = interpolate(
+      absEff,
+      [0, 1, 2, 2.6],
+      [1, 0.84, 0.45, 0],
+      Extrapolation.CLAMP
+    );
+
+    return {
+      opacity,
+      zIndex: Math.round(30 - absEff * 10),
+      transform: [
+        { perspective: 1100 },
+        { translateX },
+        { rotateY: `${rotateDeg}deg` },
+        { scale },
+      ],
+    };
+  }, [horizontalStep, reducedMotion]);
+
+  if (!isVisible) {
+    return null;
+  }
+
+  const showImage = Boolean(product.imageUrl) && !imageFailed;
+  const isAvailable = product.stock > 0;
 
   return (
-    <div
-      className="relative flex w-full flex-col items-center justify-center overflow-hidden bg-[#0a0a0a] py-16 text-white select-none"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+    <Animated.View
+      style={[
+        styles.cardWrap,
+        shadows.lg,
+        {
+          width: cardWidth,
+          height: cardHeight,
+        },
+        cardAnimatedStyle,
+      ]}
     >
-      {/* Escenario con perspectiva 3D */}
-      <div
-        className="relative flex h-[430px] w-full max-w-6xl items-center justify-center"
-        style={{ perspective: '1200px' }}
+      <Pressable
+        onPress={() => {
+          if (isCenter) {
+            triggerLightImpact();
+            onSelectProduct?.(product);
+          } else {
+            triggerSelectionHaptic();
+            onFocusCard(index);
+          }
+        }}
+        disabled={isLoading}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isCenter
+            ? `${product.name}, ${formatPrice(product.price, product.currency)}. Toca para preguntar por este producto.`
+            : `Enfocar ${product.name}`
+        }
+        style={({ pressed }) => [
+          styles.cardPressable,
+          isCenter ? styles.cardPressableActive : undefined,
+          pressed && isCenter ? styles.cardPressed : undefined,
+        ]}
       >
-        {products.map((product, index) => {
-          const offset = getRelativeOffset(index);
-          const absOffset = Math.abs(offset);
+        {showImage ? (
+          <Image
+            source={{ uri: product.imageUrl! }}
+            style={styles.cardImage}
+            contentFit="cover"
+            transition={220}
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <View style={styles.imageFallback}>
+            <Package size={38} color={colors.inkMuted} strokeWidth={1.5} />
+            <Text style={styles.fallbackText}>Sin fotografía</Text>
+          </View>
+        )}
 
-          // Ocultamos tarjetas que están muy lejos para mejorar rendimiento
-          if (absOffset > 3) return null;
+        {/* Warm Marrón Profundo editorial scrim for guaranteed text legibility */}
+        <LinearGradient
+          colors={SCRIM_COLORS}
+          locations={[0.25, 0.58, 1]}
+          style={StyleSheet.absoluteFill}
+        />
 
-          const isCenter = offset === 0;
+        {/* Top badges: Category + Availability */}
+        <View style={styles.topBadges}>
+          <View style={styles.categoryPill}>
+            <Text style={styles.categoryText} numberOfLines={1}>
+              {product.category}
+            </Text>
+          </View>
 
-          // Cálculos de inclinación 3D, desplazamiento y escala
-          const translateX = offset * 240; // Separación horizontal entre tarjetas
-          const translateZ = isCenter ? 40 : -absOffset * 90; // Profundidad
-          const rotateY = offset === 0 ? 0 : offset > 0 ? -32 : 32; // Ángulo hacia el centro
-          const scale = isCenter ? 1 : Math.max(0.75, 1 - absOffset * 0.08);
-          const opacity = absOffset === 3 ? 0.35 : isCenter ? 1 : 0.8;
-
-          return (
-            <div
-              key={product.id}
-              onClick={() => {
-                if (isCenter && onSelectProduct) {
-                  onSelectProduct(product);
-                } else {
-                  setActiveIndex(index);
-                }
-              }}
-              className="group absolute h-[370px] w-[260px] cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 shadow-2xl transition-all duration-500 ease-out"
-              style={{
-                transform: `translateX(${translateX}px) translateZ(${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
-                zIndex: 20 - absOffset,
-                opacity,
-                transformStyle: 'preserve-3d',
-              }}
+          <View
+            style={[
+              styles.availabilityPill,
+              isAvailable
+                ? styles.availabilityAvailable
+                : styles.availabilityEmpty,
+            ]}
+          >
+            <View
+              style={[
+                styles.availabilityDot,
+                {
+                  backgroundColor: isAvailable
+                    ? colors.inkOnAccent
+                    : colors.danger,
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.availabilityText,
+                isAvailable
+                  ? styles.availabilityTextActive
+                  : styles.availabilityTextEmpty,
+              ]}
+              numberOfLines={1}
             >
-              {/* Imagen del producto */}
-              <img
-                src={product.image}
-                alt={product.name}
-                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
+              {isAvailable ? 'Disponible' : 'Agotado'}
+            </Text>
+          </View>
+        </View>
 
-              {/* Gradiente oscuro inferior para legibilidad del texto */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+        {/* Bottom editorial info: Product Name + Price + Action Pill */}
+        <View style={styles.bottomInfo}>
+          <Text style={styles.productName} numberOfLines={2}>
+            {product.name}
+          </Text>
 
-              {/* Etiqueta opcional superior */}
-              {product.category && (
-                <span className="absolute top-3 left-3 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-neutral-200 backdrop-blur-md">
-                  {product.category}
-                </span>
-              )}
+          <View style={styles.priceActionRow}>
+            <Text selectable style={styles.productPrice}>
+              {formatPrice(product.price, product.currency)}
+            </Text>
 
-              {/* Información del producto (Nombre + Precio) */}
-              <div className="absolute right-0 bottom-0 left-0 p-5">
-                <h3 className="truncate text-lg font-semibold tracking-tight text-white">
-                  {product.name}
-                </h3>
-                <div className="mt-1 flex items-center justify-between">
-                  <span className="text-base font-bold text-emerald-400">
-                    {product.price}
-                  </span>
-                  {isCenter && (
-                    <span className="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition-transform group-hover:scale-105">
-                      Ver producto
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            {isCenter ? (
+              <View style={styles.consultChip}>
+                <MessageCircle size={12} color={colors.inkOnAccent} />
+                <Text style={styles.consultChipText} numberOfLines={1}>
+                  {isLoading ? 'Abriendo…' : 'Consultar'}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
+});
 
-      {/* Controles inferiores (Flechas + Líneas indicadoras como en tu referencia) */}
-      <div className="mt-8 flex items-center gap-4">
-        <button
-          onClick={handlePrev}
-          aria-label="Anterior"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/10 hover:text-white"
-        >
-          ‹
-        </button>
+interface IndicatorLineProps {
+  active: boolean;
+  index: number;
+  onPress: (index: number) => void;
+}
 
-        <div className="flex items-center gap-2">
-          {products.map((_, idx) => (
-            <button
-              key={idx}
-              onClick={() => setActiveIndex(idx)}
-              aria-label={`Ir al producto ${idx + 1}`}
-              className={`h-[3px] rounded-full transition-all duration-300 ${
-                idx === activeIndex
-                  ? 'w-7 bg-white'
-                  : 'w-4 bg-neutral-700 hover:bg-neutral-500'
-              }`}
+const IndicatorLine = memo(function IndicatorLine({
+  active,
+  index,
+  onPress,
+}: IndicatorLineProps) {
+  const width = useSharedValue(active ? 28 : 14);
+
+  useEffect(() => {
+    width.set(
+      withTiming(active ? 28 : 14, {
+        duration: motion.base,
+        easing: EASE_OUT,
+        reduceMotion: ReduceMotion.System,
+      })
+    );
+  }, [active, width]);
+
+  const lineStyle = useAnimatedStyle(() => ({
+    width: width.get(),
+  }));
+
+  return (
+    <Pressable
+      onPress={() => {
+        triggerSelectionHaptic();
+        onPress(index);
+      }}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={`Ir al producto ${index + 1}`}
+      accessibilityState={{ selected: active }}
+      style={styles.indicatorHit}
+    >
+      <Animated.View
+        style={[
+          styles.indicatorLine,
+          active ? styles.indicatorLineActive : styles.indicatorLineInactive,
+          lineStyle,
+        ]}
+      />
+    </Pressable>
+  );
+});
+
+export function SkewedProductCarousel({
+  products,
+  activeIndex,
+  onActiveIndexChange,
+  onSelectProduct,
+  autoPlay = true,
+  interval = 4500,
+  loadingProductId = null,
+}: SkewedProductCarouselProps) {
+  const { width: screenWidth } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  const [isInteracting, setIsInteracting] = useState(false);
+
+  const total = products.length;
+  const safeIndex = total > 0 ? ((activeIndex % total) + total) % total : 0;
+
+  // Responsive card proportions tailored for mobile viewports
+  const cardWidth = Math.min(256, Math.max(216, Math.round(screenWidth * 0.64)));
+  const cardHeight = Math.round(cardWidth * 1.38);
+  const horizontalStep = Math.round(cardWidth * 0.62);
+
+  const dragProgress = useSharedValue(0);
+
+  const handleNext = useCallback(() => {
+    if (total <= 1) return;
+    onActiveIndexChange((safeIndex + 1) % total);
+  }, [onActiveIndexChange, safeIndex, total]);
+
+  const handlePrev = useCallback(() => {
+    if (total <= 1) return;
+    onActiveIndexChange((safeIndex - 1 + total) % total);
+  }, [onActiveIndexChange, safeIndex, total]);
+
+  // Pause autoplay while dragging, when reduced motion is on, or with <= 1 product
+  useEffect(() => {
+    if (!autoPlay || isInteracting || reducedMotion || total <= 1) {
+      return;
+    }
+
+    const timer = setInterval(handleNext, interval);
+    return () => clearInterval(timer);
+  }, [autoPlay, handleNext, interval, isInteracting, reducedMotion, total]);
+
+  const commitSwipe = useCallback(
+    (direction: 'next' | 'prev') => {
+      triggerSelectionHaptic();
+      if (direction === 'next') {
+        handleNext();
+      } else {
+        handlePrev();
+      }
+    },
+    [handleNext, handlePrev]
+  );
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(total > 1)
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-12, 12])
+        .onStart(() => {
+          cancelAnimation(dragProgress);
+          scheduleOnRN(setIsInteracting, true);
+        })
+        .onUpdate((event) => {
+          const normalized = event.translationX / horizontalStep;
+          const clamped = Math.max(-1.15, Math.min(1.15, normalized));
+          dragProgress.set(clamped);
+        })
+        .onEnd((event) => {
+          const projected =
+            event.translationX + event.velocityX * 0.14;
+          const threshold = horizontalStep * 0.28;
+
+          if (projected < -threshold) {
+            dragProgress.set(0);
+            scheduleOnRN(commitSwipe, 'next');
+          } else if (projected > threshold) {
+            dragProgress.set(0);
+            scheduleOnRN(commitSwipe, 'prev');
+          } else {
+            dragProgress.set(
+              withSpring(0, {
+                duration: 280,
+                dampingRatio: 0.9,
+                velocity: event.velocityX / horizontalStep,
+                reduceMotion: ReduceMotion.System,
+              })
+            );
+          }
+          scheduleOnRN(setIsInteracting, false);
+        })
+        .onFinalize(() => {
+          scheduleOnRN(setIsInteracting, false);
+        }),
+    [commitSwipe, dragProgress, horizontalStep, total]
+  );
+
+  if (total === 0) {
+    return null;
+  }
+
+  // Cap indicator dots visually when catalog is large while keeping counter clear
+  const showLineIndicators = total <= 10;
+
+  return (
+    <View style={styles.container}>
+      <GestureDetector gesture={panGesture}>
+        <View style={[styles.stage, { height: cardHeight + 28 }]}>
+          {products.map((product, index) => (
+            <SkewedCard
+              key={product.id}
+              product={product}
+              index={index}
+              activeIndex={safeIndex}
+              total={total}
+              cardWidth={cardWidth}
+              cardHeight={cardHeight}
+              horizontalStep={horizontalStep}
+              dragProgress={dragProgress}
+              reducedMotion={reducedMotion}
+              isLoading={loadingProductId === product.id}
+              onFocusCard={onActiveIndexChange}
+              onSelectProduct={onSelectProduct}
             />
           ))}
-        </div>
+        </View>
+      </GestureDetector>
 
-        <button
-          onClick={handleNext}
-          aria-label="Siguiente"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/10 hover:text-white"
-        >
-          ›
-        </button>
-      </div>
-    </div>
+      {/* Bottom Controls: Prev / Indicator Lines / Next */}
+      {total > 1 ? (
+        <View style={styles.controlsRow}>
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              handlePrev();
+            }}
+            hitSlop={8}
+            pressRetentionOffset={14}
+            accessibilityRole="button"
+            accessibilityLabel="Producto anterior"
+            style={({ pressed }) => [
+              styles.arrowButton,
+              pressed ? styles.arrowPressed : undefined,
+            ]}
+          >
+            <ChevronLeft size={19} color={colors.inkPrimary} />
+          </Pressable>
+
+          {showLineIndicators ? (
+            <View style={styles.indicatorsRow}>
+              {products.map((item, idx) => (
+                <IndicatorLine
+                  key={item.id}
+                  index={idx}
+                  active={idx === safeIndex}
+                  onPress={onActiveIndexChange}
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.counterLabel}>
+              {safeIndex + 1} / {total}
+            </Text>
+          )}
+
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              handleNext();
+            }}
+            hitSlop={8}
+            pressRetentionOffset={14}
+            accessibilityRole="button"
+            accessibilityLabel="Siguiente producto"
+            style={({ pressed }) => [
+              styles.arrowButton,
+              pressed ? styles.arrowPressed : undefined,
+            ]}
+          >
+            <ChevronRight size={19} color={colors.inkPrimary} />
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }
+
+export default SkewedProductCarousel;
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    alignItems: 'center',
+    paddingTop: spacing.xs,
+  },
+  stage: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  cardWrap: {
+    position: 'absolute',
+    borderRadius: radii.xl,
+    borderCurve: 'continuous',
+  },
+  cardPressable: {
+    flex: 1,
+    borderRadius: radii.xl,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: colors.identity,
+    borderWidth: 1,
+    borderColor: 'rgba(233, 220, 195, 0.24)',
+  },
+  cardPressableActive: {
+    borderColor: 'rgba(233, 220, 195, 0.48)',
+  },
+  cardPressed: {
+    transform: [{ scale: 0.98 }],
+  },
+  cardImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imageFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.surfaceMuted,
+  },
+  fallbackText: {
+    ...typography.micro,
+    color: colors.inkMuted,
+  },
+  topBadges: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    right: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  categoryPill: {
+    backgroundColor: 'rgba(91, 58, 34, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(233, 220, 195, 0.25)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    maxWidth: '52%',
+  },
+  categoryText: {
+    ...typography.micro,
+    fontSize: 10,
+    color: colors.inkInverse,
+  },
+  availabilityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    flexShrink: 0,
+  },
+  availabilityAvailable: {
+    backgroundColor: colors.primary,
+  },
+  availabilityEmpty: {
+    backgroundColor: colors.dangerSoft,
+  },
+  availabilityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  availabilityText: {
+    ...typography.micro,
+    fontSize: 10,
+  },
+  availabilityTextActive: {
+    color: colors.inkOnAccent,
+  },
+  availabilityTextEmpty: {
+    color: colors.danger,
+  },
+  bottomInfo: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: spacing.md,
+    gap: 8,
+  },
+  productName: {
+    ...typography.productTitle,
+    fontSize: 20,
+    lineHeight: 25,
+    color: palette.creamElevated,
+  },
+  priceActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  productPrice: {
+    ...typography.price,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.inkInverse,
+    flexShrink: 0,
+  },
+  consultChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    flexShrink: 0,
+  },
+  consultChipText: {
+    ...typography.micro,
+    fontSize: 11,
+    color: colors.inkOnAccent,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
+  },
+  arrowButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  arrowPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.94 }],
+  },
+  indicatorsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  indicatorHit: {
+    paddingVertical: 10,
+    justifyContent: 'center',
+  },
+  indicatorLine: {
+    height: 4,
+    borderRadius: radii.pill,
+  },
+  indicatorLineActive: {
+    backgroundColor: colors.primary,
+  },
+  indicatorLineInactive: {
+    backgroundColor: colors.borderStrong,
+  },
+  counterLabel: {
+    ...typography.tabularMicro,
+    fontSize: 12,
+    color: colors.inkPrimary,
+    paddingHorizontal: spacing.sm,
+  },
+});
