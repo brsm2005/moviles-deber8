@@ -26,9 +26,9 @@ import type {
   IChatRepository,
   IProductRepository,
 } from '@/domain/repositories';
-import { SupabaseAuthRepository } from '@/infrastructure/supabase/SupabaseAuthRepository';
-import { SupabaseChatRepository } from '@/infrastructure/supabase/SupabaseChatRepository';
-import { SupabaseProductRepository } from '@/infrastructure/supabase/SupabaseProductRepository';
+import { AppwriteAuthRepository } from '@/infrastructure/appwrite/AppwriteAuthRepository';
+import { AppwriteChatRepository } from '@/infrastructure/appwrite/AppwriteChatRepository';
+import { AppwriteProductRepository } from '@/infrastructure/appwrite/AppwriteProductRepository';
 
 /**
  * Contrato agnóstico al proveedor de infraestructura.
@@ -66,13 +66,13 @@ export interface AppContainer {
 
 /**
  * Composition Root (DIP / LSP).
- * Para migrar a Appwrite en Fase 2, únicamente reemplaza estas 3 instancias
- * por AppwriteAuthRepository, AppwriteProductRepository y AppwriteChatRepository.
+ * Inyecta los repositorios de Appwrite manteniendo intactas las capas
+ * domain, application y presentation.
  */
 export function createAppContainer(): AppContainer {
-  const authRepository: IAuthRepository = new SupabaseAuthRepository();
-  const productRepository: IProductRepository = new SupabaseProductRepository();
-  const chatRepository: IChatRepository = new SupabaseChatRepository();
+  const authRepository: IAuthRepository = new AppwriteAuthRepository();
+  const productRepository: IProductRepository = new AppwriteProductRepository();
+  const chatRepository: IChatRepository = new AppwriteChatRepository();
 
   return {
     auth: {

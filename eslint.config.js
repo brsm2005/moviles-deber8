@@ -104,11 +104,6 @@ module.exports = defineConfig([
               message:
                 '[Clean Architecture] La capa infrastructure no puede importar de presentation ni de app.',
             },
-            {
-              group: ['appwrite', 'appwrite/*', 'react-native-appwrite', 'react-native-appwrite/*'],
-              message:
-                '[Fase 1] Appwrite aún no debe importarse; usa únicamente Supabase en esta fase.',
-            },
           ],
         },
       ],
@@ -143,7 +138,41 @@ module.exports = defineConfig([
             {
               group: ['appwrite', 'appwrite/*', 'react-native-appwrite', 'react-native-appwrite/*'],
               message:
-                '[Fase 1] Appwrite aún no debe importarse; usa únicamente Supabase en esta fase.',
+                '[Clean Architecture] Los adaptadores de Supabase no deben importar SDKs de Appwrite.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // 4c. Los adaptadores de Appwrite no deben depender de Supabase ni del contenedor DI
+  {
+    files: ['src/infrastructure/appwrite/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@/presentation',
+                '@/presentation/*',
+                '@/app',
+                '@/app/*',
+                '@/infrastructure/di',
+                '@/infrastructure/di/*',
+                '@/infrastructure/supabase',
+                '@/infrastructure/supabase/*',
+                '@supabase/*',
+              ],
+              message:
+                '[Clean Architecture] Los adaptadores de Appwrite no pueden depender de presentation, app, Supabase ni del contenedor DI.',
+            },
+            {
+              regex: '^(\\.\\./)+(presentation|app|di|supabase)(/|$)',
+              message:
+                '[Clean Architecture] Los adaptadores de Appwrite no pueden importar de presentation, app, Supabase ni del contenedor DI.',
             },
           ],
         },
