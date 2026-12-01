@@ -149,6 +149,11 @@ export function useChat(conversationId: string) {
       onMessage: (incoming) => {
         upsertMessage(incoming);
         if (incoming.senderId !== user.id) {
+          if (remoteTypingTimerRef.current) {
+            clearTimeout(remoteTypingTimerRef.current);
+            remoteTypingTimerRef.current = null;
+          }
+          setTypingUser(null);
           void chat.markMessagesAsRead.execute({
             conversationId,
             readerId: user.id,
@@ -185,6 +190,7 @@ export function useChat(conversationId: string) {
 
     return () => {
       unsubscribeMessages();
+      typingHandle.setTyping(false, user.fullName);
       typingHandle.unsubscribe();
       typingHandleRef.current = null;
 

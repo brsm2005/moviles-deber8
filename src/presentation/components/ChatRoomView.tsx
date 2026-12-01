@@ -253,6 +253,7 @@ export function ChatRoomView({
             ref={listRef}
             data={messages}
             keyExtractor={(item) => item.id}
+            style={styles.flex}
             contentContainerStyle={[
               styles.listContent,
               messages.length === 0 ? styles.listEmpty : undefined,
@@ -297,6 +298,7 @@ export function ChatRoomView({
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            style={styles.quickRepliesScroll}
             contentContainerStyle={styles.quickRepliesRow}
           >
             {quickReplies.map((reply) => (
@@ -306,13 +308,16 @@ export function ChatRoomView({
                   triggerSelectionHaptic();
                   void handleSend(reply);
                 }}
+                hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
                 style={({ pressed }) => [
                   styles.quickChip,
                   pressed ? styles.quickChipPressed : undefined,
                 ]}
               >
-                <Sparkles size={12} color={colors.primaryInk} />
-                <Text style={styles.quickChipText}>{reply}</Text>
+                <Sparkles size={11} color={colors.primaryInk} />
+                <Text style={styles.quickChipText} numberOfLines={1}>
+                  {reply}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -339,7 +344,10 @@ export function ChatRoomView({
               value={draft}
               onChangeText={handleTextChange}
               onFocus={() => setComposerFocused(true)}
-              onBlur={() => setComposerFocused(false)}
+              onBlur={() => {
+                setComposerFocused(false);
+                notifyTyping(false);
+              }}
               placeholder="Escribe tu consulta o respuesta…"
               placeholderTextColor={colors.inkMuted}
               selectionColor={colors.primary}
@@ -513,21 +521,27 @@ const styles = StyleSheet.create({
     ...typography.micro,
     color: colors.danger,
   },
+  quickRepliesScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   quickRepliesRow: {
+    alignItems: 'center',
     paddingHorizontal: spacing.md,
-    paddingBottom: spacing.xs,
-    gap: spacing.xs,
+    paddingVertical: 6,
+    gap: 6,
   },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    alignSelf: 'center',
+    gap: 4,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    minHeight: 28,
     borderRadius: radii.pill,
   },
   quickChipPressed: {
@@ -535,6 +549,8 @@ const styles = StyleSheet.create({
   },
   quickChipText: {
     ...typography.micro,
+    fontSize: 11,
+    lineHeight: 14,
     color: colors.primaryInk,
   },
   composerBar: {

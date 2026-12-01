@@ -6,7 +6,7 @@ import {
   MessageCircle,
   Package,
 } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -63,12 +63,17 @@ const SCRIM_COLORS = [
   'rgba(67, 41, 23, 0.90)',
 ] as const;
 
-function getRelativeOffset(index: number, active: number, total: number): number {
+function getContinuousOffset(
+  index: number,
+  currentPos: number,
+  total: number
+): number {
   'worklet';
   if (total <= 1) return 0;
-  let diff = index - active;
-  if (diff > total / 2) diff -= total;
-  if (diff < -total / 2) diff += total;
+  let diff = (((index - currentPos) % total) + total) % total;
+  if (diff > total / 2) {
+    diff -= total;
+  }
   return diff;
 }
 
@@ -80,7 +85,7 @@ interface SkewedCardProps {
   cardWidth: number;
   cardHeight: number;
   horizontalStep: number;
-  dragProgress: SharedValue<number>;
+  position: SharedValue<number>;
   reducedMotion: boolean;
   isLoading: boolean;
   onFocusCard: (index: number) => void;
@@ -95,7 +100,7 @@ const SkewedCard = memo(function SkewedCard({
   cardWidth,
   cardHeight,
   horizontalStep,
-  dragProgress,
+  position,
   reducedMotion,
   isLoading,
   onFocusCard,
@@ -103,37 +108,13 @@ const SkewedCard = memo(function SkewedCard({
 }: SkewedCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
-  const rawOffset = getRelativeOffset(index, activeIndex, total);
+  const rawOffset = getContinuousOffset(index, activeIndex, total);
   const absOffset = Math.abs(rawOffset);
   const isCenter = rawOffset === 0;
-  const isVisible = absOffset <= 2;
-
-  const animatedOffset = useSharedValue(rawOffset);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      animatedOffset.set(
-        withTiming(rawOffset, {
-          duration: motion.fast,
-          easing: EASE_OUT,
-          reduceMotion: ReduceMotion.System,
-        })
-      );
-      return;
-    }
-
-    animatedOffset.set(
-      withSpring(rawOffset, {
-        duration: 420,
-        dampingRatio: 0.86,
-        reduceMotion: ReduceMotion.System,
-      })
-    );
-  }, [animatedOffset, rawOffset, reducedMotion]);
+  const isVisible = absOffset <= 3;
 
   const cardAnimatedStyle = useAnimatedStyle(() => {
-    // Combine current settled offset with live horizontal drag fraction
-    const effective = animatedOffset.get() + dragProgress.get();
+    const effective = getContinuousOffset(index, position.get(), total);
     const absEff = Math.abs(effective);
 
     const translateX = effective * horizontalStep;
@@ -153,7 +134,7 @@ const SkewedCard = memo(function SkewedCard({
     );
     const opacity = interpolate(
       absEff,
-      [0, 1, 2, 2.6],
+      [0, 1, 2, 2.45],
       [1, 0.84, 0.45, 0],
       Extrapolation.CLAMP
     );
@@ -168,7 +149,7 @@ const SkewedCard = memo(function SkewedCard({
         { scale },
       ],
     };
-  }, [horizontalStep, reducedMotion]);
+  }, [horizontalStep, index, reducedMotion, total]);
 
   if (!isVisible) {
     return null;
@@ -179,6 +160,7 @@ const SkewedCard = memo(function SkewedCard({
 
   return (
     <Animated.View
+      pointerEvents={absOffset <= 2 ? 'auto' : 'none'}
       style={[
         styles.cardWrap,
         shadows.lg,
@@ -371,19 +353,128 @@ export function SkewedProductCarousel({
   const cardHeight = Math.round(cardWidth * 1.38);
   const horizontalStep = Math.round(cardWidth * 0.62);
 
-  const dragProgress = useSharedValue(0);
+  // Single continuous UI-thread position shared across all cards (eliminates snap-back on swipe release)
+  const position = useSharedValue(safeIndex);
+  const targetPosition = useSharedValue(safeIndex);
+  const dragStartPos = useSharedValue(safeIndex);
+  const dragBasePos = useSharedValue(safeIndex);
+  const activeIndexShared = useSharedValue(safeIndex);
+  const gestureDidEnd = useSharedValue(1);
+
+  const prevTotalRef = useRef(total);
+
+  const animateToPosition = useCallback(
+    (nextPos: number, velocity = 0) => {
+      if (reducedMotion) {
+        position.set(
+          withTiming(nextPos, {
+            duration: motion.fast,
+            easing: EASE_OUT,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
+        return;
+      }
+
+      position.set(
+        withSpring(nextPos, {
+          duration: 380,
+          dampingRatio: total <= 3 ? 0.96 : 0.86,
+          overshootClamping: total <= 3,
+          velocity,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+    },
+    [position, reducedMotion, total]
+  );
+
+  // Sync external activeIndex / list-length changes without interrupting in-flight swipe springs
+  useEffect(() => {
+    activeIndexShared.set(safeIndex);
+
+    if (prevTotalRef.current !== total) {
+      prevTotalRef.current = total;
+      targetPosition.set(safeIndex);
+      position.set(safeIndex);
+      return;
+    }
+
+    const currentTarget = targetPosition.get();
+    const currentTargetIdx =
+      total > 0 ? ((Math.round(currentTarget) % total) + total) % total : 0;
+    if (currentTargetIdx === safeIndex) {
+      return;
+    }
+
+    const delta = getContinuousOffset(safeIndex, currentTarget, total);
+    const nextPos = currentTarget + delta;
+    targetPosition.set(nextPos);
+    animateToPosition(nextPos);
+  }, [
+    activeIndexShared,
+    animateToPosition,
+    position,
+    safeIndex,
+    targetPosition,
+    total,
+  ]);
 
   const handleNext = useCallback(() => {
     if (total <= 1) return;
-    onActiveIndexChange((safeIndex + 1) % total);
-  }, [onActiveIndexChange, safeIndex, total]);
+    const nextPos = targetPosition.get() + 1;
+    const nextIdx = ((nextPos % total) + total) % total;
+    activeIndexShared.set(nextIdx);
+    targetPosition.set(nextPos);
+    animateToPosition(nextPos);
+    onActiveIndexChange(nextIdx);
+  }, [
+    activeIndexShared,
+    animateToPosition,
+    onActiveIndexChange,
+    targetPosition,
+    total,
+  ]);
 
   const handlePrev = useCallback(() => {
     if (total <= 1) return;
-    onActiveIndexChange((safeIndex - 1 + total) % total);
-  }, [onActiveIndexChange, safeIndex, total]);
+    const nextPos = targetPosition.get() - 1;
+    const nextIdx = ((nextPos % total) + total) % total;
+    activeIndexShared.set(nextIdx);
+    targetPosition.set(nextPos);
+    animateToPosition(nextPos);
+    onActiveIndexChange(nextIdx);
+  }, [
+    activeIndexShared,
+    animateToPosition,
+    onActiveIndexChange,
+    targetPosition,
+    total,
+  ]);
 
-  // Pause autoplay while dragging, when reduced motion is on, or with <= 1 product
+  const handleFocusCard = useCallback(
+    (targetIdx: number) => {
+      if (total <= 1) return;
+      const safeTarget = ((targetIdx % total) + total) % total;
+      const currentTarget = targetPosition.get();
+      const delta = getContinuousOffset(safeTarget, currentTarget, total);
+      if (delta === 0) return;
+      const nextPos = currentTarget + delta;
+      activeIndexShared.set(safeTarget);
+      targetPosition.set(nextPos);
+      animateToPosition(nextPos);
+      onActiveIndexChange(safeTarget);
+    },
+    [
+      activeIndexShared,
+      animateToPosition,
+      onActiveIndexChange,
+      targetPosition,
+      total,
+    ]
+  );
+
+  // Pause autoplay while dragging, when reduced motion is on, or with <= 1 product; reset timer after manual navigation
   useEffect(() => {
     if (!autoPlay || isInteracting || reducedMotion || total <= 1) {
       return;
@@ -391,62 +482,114 @@ export function SkewedProductCarousel({
 
     const timer = setInterval(handleNext, interval);
     return () => clearInterval(timer);
-  }, [autoPlay, handleNext, interval, isInteracting, reducedMotion, total]);
+  }, [autoPlay, handleNext, interval, isInteracting, reducedMotion, safeIndex, total]);
 
-  const commitSwipe = useCallback(
-    (direction: 'next' | 'prev') => {
+  const commitSwipeIndex = useCallback(
+    (nextIdx: number) => {
       triggerSelectionHaptic();
-      if (direction === 'next') {
-        handleNext();
-      } else {
-        handlePrev();
-      }
+      onActiveIndexChange(nextIdx);
     },
-    [handleNext, handlePrev]
+    [onActiveIndexChange]
   );
 
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
         .enabled(total > 1)
-        .activeOffsetX([-12, 12])
-        .failOffsetY([-12, 12])
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-16, 16])
         .onStart(() => {
-          cancelAnimation(dragProgress);
+          cancelAnimation(position);
+          gestureDidEnd.set(0);
+          const current = position.get();
+          dragStartPos.set(current);
+          dragBasePos.set(Math.round(current));
           scheduleOnRN(setIsInteracting, true);
         })
         .onUpdate((event) => {
-          const normalized = event.translationX / horizontalStep;
-          const clamped = Math.max(-1.15, Math.min(1.15, normalized));
-          dragProgress.set(clamped);
+          const rawDelta = -event.translationX / horizontalStep;
+          const clampedDelta = Math.max(-1.25, Math.min(1.25, rawDelta));
+          position.set(dragStartPos.get() + clampedDelta);
         })
         .onEnd((event) => {
-          const projected =
-            event.translationX + event.velocityX * 0.14;
-          const threshold = horizontalStep * 0.28;
+          gestureDidEnd.set(1);
+          const currentPos = position.get();
+          const base = dragBasePos.get();
+          const velocityCardsPerSec = -event.velocityX / horizontalStep;
+          const projected = currentPos - base + velocityCardsPerSec * 0.14;
 
-          if (projected < -threshold) {
-            dragProgress.set(0);
-            scheduleOnRN(commitSwipe, 'next');
-          } else if (projected > threshold) {
-            dragProgress.set(0);
-            scheduleOnRN(commitSwipe, 'prev');
+          let nextPos = base;
+          if (projected > 0.25) {
+            nextPos = base + 1;
+          } else if (projected < -0.25) {
+            nextPos = base - 1;
+          }
+
+          targetPosition.set(nextPos);
+          const clampedVelocity = Math.max(
+            -10,
+            Math.min(10, velocityCardsPerSec)
+          );
+
+          if (reducedMotion) {
+            position.set(
+              withTiming(nextPos, {
+                duration: motion.fast,
+                easing: EASE_OUT,
+                reduceMotion: ReduceMotion.System,
+              })
+            );
           } else {
-            dragProgress.set(
-              withSpring(0, {
-                duration: 280,
-                dampingRatio: 0.9,
-                velocity: event.velocityX / horizontalStep,
+            position.set(
+              withSpring(nextPos, {
+                duration: 380,
+                dampingRatio: total <= 3 ? 0.96 : 0.86,
+                overshootClamping: total <= 3,
+                velocity: clampedVelocity,
                 reduceMotion: ReduceMotion.System,
               })
             );
           }
+
+          const nextIdx = ((nextPos % total) + total) % total;
+          if (nextIdx !== activeIndexShared.get()) {
+            activeIndexShared.set(nextIdx);
+            scheduleOnRN(commitSwipeIndex, nextIdx);
+          }
           scheduleOnRN(setIsInteracting, false);
         })
         .onFinalize(() => {
+          if (gestureDidEnd.get() === 0) {
+            const settlePos = Math.round(position.get());
+            targetPosition.set(settlePos);
+            position.set(
+              withSpring(settlePos, {
+                duration: 320,
+                dampingRatio: 0.92,
+                overshootClamping: total <= 3,
+                reduceMotion: ReduceMotion.System,
+              })
+            );
+            const settleIdx = ((settlePos % total) + total) % total;
+            if (settleIdx !== activeIndexShared.get()) {
+              activeIndexShared.set(settleIdx);
+              scheduleOnRN(commitSwipeIndex, settleIdx);
+            }
+          }
           scheduleOnRN(setIsInteracting, false);
         }),
-    [commitSwipe, dragProgress, horizontalStep, total]
+    [
+      activeIndexShared,
+      commitSwipeIndex,
+      dragBasePos,
+      dragStartPos,
+      gestureDidEnd,
+      horizontalStep,
+      position,
+      reducedMotion,
+      targetPosition,
+      total,
+    ]
   );
 
   if (total === 0) {
@@ -470,10 +613,10 @@ export function SkewedProductCarousel({
               cardWidth={cardWidth}
               cardHeight={cardHeight}
               horizontalStep={horizontalStep}
-              dragProgress={dragProgress}
+              position={position}
               reducedMotion={reducedMotion}
               isLoading={loadingProductId === product.id}
-              onFocusCard={onActiveIndexChange}
+              onFocusCard={handleFocusCard}
               onSelectProduct={onSelectProduct}
             />
           ))}
@@ -507,7 +650,7 @@ export function SkewedProductCarousel({
                   key={item.id}
                   index={idx}
                   active={idx === safeIndex}
-                  onPress={onActiveIndexChange}
+                  onPress={handleFocusCard}
                 />
               ))}
             </View>

@@ -50,6 +50,8 @@ interface ConversationDocument extends Models.Document {
   vendor_id: string;
   last_message_preview?: string | null;
   last_message_at?: string | null;
+  typing_user_id?: string | null;
+  typing_user_name?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -438,6 +440,7 @@ export class AppwriteChatRepository implements IChatRepository {
 
     const targetUserId = String(userId);
     const channel = `databases.${APPWRITE_DATABASE_ID}.collections.${APPWRITE_COLLECTIONS.CONVERSATIONS}.documents`;
+    const lastMessageSignature = new Map<string, string>();
 
     const unsubscribe = client.subscribe<ConversationDocument>(
       channel,
@@ -448,13 +451,14 @@ export class AppwriteChatRepository implements IChatRepository {
         }
 
         const events = response.events ?? [];
-        const isCreateOrUpdate = events.some(
-          (event) =>
-            DOCUMENT_CREATE_EVENT_REGEX.test(event) ||
-            DOCUMENT_UPDATE_EVENT_REGEX.test(event)
+        const isCreate = events.some((event) =>
+          DOCUMENT_CREATE_EVENT_REGEX.test(event)
+        );
+        const isUpdate = events.some((event) =>
+          DOCUMENT_UPDATE_EVENT_REGEX.test(event)
         );
 
-        if (!isCreateOrUpdate) {
+        if (!isCreate && !isUpdate) {
           return;
         }
 
@@ -467,6 +471,15 @@ export class AppwriteChatRepository implements IChatRepository {
           return;
         }
 
+        const convId = String(payload.$id);
+        const signature = `${payload.last_message_at ?? ''}|${payload.last_message_preview ?? ''}`;
+
+        // Ignora actualizaciones puras de estado "escribiendo..." que no alteran el resumen de la bandeja.
+        if (isUpdate && lastMessageSignature.get(convId) === signature) {
+          return;
+        }
+
+        lastMessageSignature.set(convId, signature);
         onConversationChanged();
       }
     );
@@ -481,17 +494,136 @@ export class AppwriteChatRepository implements IChatRepository {
   }
 
   /**
-   * Appwrite Realtime no provee canales de broadcast efímeros sin persistencia
-   * en colección; se expone un handle no-op seguro para preservar el contrato LSP.
+   * Propaga el estado "escribiendo..." 100% con Appwrite Realtime observando
+   * los atributos opcionales `typing_user_id` y `typing_user_name` en la
+   * colección `conversations`. Si el esquema en Appwrite aún no define esos
+   * atributos, se desactiva silenciosamente sin afectar el envío de mensajes.
    */
   subscribeToTyping(
-    _conversationId: string,
-    _currentUserId: string,
-    _onTypingChange: (event: TypingEvent) => void
+    conversationId: string,
+    currentUserId: string,
+    onTypingChange: (event: TypingEvent) => void
   ): TypingSubscriptionHandle {
+    if (!isAppwriteConfigured) {
+      return {
+        setTyping: () => undefined,
+        unsubscribe: () => undefined,
+      };
+    }
+
+    const targetConversationId = String(conversationId);
+    const normalizedUserId = String(currentUserId);
+    const channel = `databases.${APPWRITE_DATABASE_ID}.collections.${APPWRITE_COLLECTIONS.CONVERSATIONS}.documents.${targetConversationId}`;
+
+    let lastSentTypingAt = 0;
+    let isCurrentlyTyping = false;
+    let schemaUnsupported = false;
+
+    const unsubscribe = client.subscribe<ConversationDocument>(
+      channel,
+      (response) => {
+        const payload = response.payload;
+        if (!payload || !payload.$id) {
+          return;
+        }
+
+        const events = response.events ?? [];
+        const isUpdate = events.some((event) =>
+          DOCUMENT_UPDATE_EVENT_REGEX.test(event)
+        );
+        if (!isUpdate) {
+          return;
+        }
+
+        const typingUserId = payload.typing_user_id
+          ? String(payload.typing_user_id).trim()
+          : '';
+
+        if (!typingUserId) {
+          onTypingChange({
+            conversationId: targetConversationId,
+            userId: '',
+            userName: '',
+            isTyping: false,
+          });
+          return;
+        }
+
+        if (typingUserId === normalizedUserId) {
+          return;
+        }
+
+        onTypingChange({
+          conversationId: targetConversationId,
+          userId: typingUserId,
+          userName: payload.typing_user_name
+            ? String(payload.typing_user_name)
+            : 'Usuario',
+          isTyping: true,
+        });
+      }
+    );
+
     return {
-      setTyping: () => undefined,
-      unsubscribe: () => undefined,
+      setTyping: (isTyping: boolean, userName: string) => {
+        if (schemaUnsupported) {
+          return;
+        }
+
+        const now = Date.now();
+        if (isTyping) {
+          if (isCurrentlyTyping && now - lastSentTypingAt < 1200) {
+            return;
+          }
+          isCurrentlyTyping = true;
+          lastSentTypingAt = now;
+        } else {
+          if (!isCurrentlyTyping) {
+            return;
+          }
+          isCurrentlyTyping = false;
+          lastSentTypingAt = 0;
+        }
+
+        void databases
+          .updateDocument({
+            databaseId: APPWRITE_DATABASE_ID,
+            collectionId: APPWRITE_COLLECTIONS.CONVERSATIONS,
+            documentId: targetConversationId,
+            data: isTyping
+              ? {
+                  typing_user_id: normalizedUserId,
+                  typing_user_name: userName.slice(0, 120),
+                }
+              : {
+                  typing_user_id: null,
+                  typing_user_name: null,
+                },
+          })
+          .catch((error: unknown) => {
+            const message =
+              error instanceof Error ? error.message.toLowerCase() : '';
+            if (
+              message.includes('unknown attribute') ||
+              message.includes('invalid document structure')
+            ) {
+              schemaUnsupported = true;
+              if (__DEV__) {
+                console.warn(
+                  '[AppwriteChatRepository] Para ver el indicador "escribiendo...", agrega los atributos String opcionales `typing_user_id` y `typing_user_name` en la colección `conversations` de Appwrite.'
+                );
+              }
+            }
+          });
+      },
+      unsubscribe: () => {
+        isCurrentlyTyping = false;
+        try {
+          unsubscribe();
+        } catch {
+          // Ignora errores de cierre si el socket ya fue desconectado.
+        }
+      },
     };
   }
 

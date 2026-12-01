@@ -181,7 +181,7 @@ export function RegisterScreen() {
 
               <CustomInput
                 label="Contraseña"
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
                 isPassword
                 autoCapitalize="none"
                 returnKeyType="done"

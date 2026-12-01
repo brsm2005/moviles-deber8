@@ -4,6 +4,8 @@ import Animated, {
   Easing,
   FadeIn,
   FadeOut,
+  ReduceMotion,
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -13,7 +15,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { colors, radii, spacing, typography } from '@/presentation/theme';
+import { colors, radii, shadows, spacing, typography } from '@/presentation/theme';
 
 interface TypingIndicatorProps {
   visible: boolean;
@@ -21,15 +23,20 @@ interface TypingIndicatorProps {
 }
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+const ENTER_ANIM = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
+const EXIT_ANIM = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
 
 function AnimatedDot({ delayMs }: { delayMs: number }) {
   const reducedMotion = useReducedMotion();
   const translateY = useSharedValue(0);
+  const scale = useSharedValue(0.92);
   const opacity = useSharedValue(0.45);
 
   useEffect(() => {
     if (reducedMotion) {
       translateY.set(0);
+      scale.set(1);
       opacity.set(0.8);
       return;
     }
@@ -39,31 +46,86 @@ function AnimatedDot({ delayMs }: { delayMs: number }) {
         delayMs,
         withRepeat(
           withSequence(
-            withTiming(-3.5, { duration: 280, easing: EASE_OUT }),
-            withTiming(0, { duration: 280, easing: EASE_OUT })
+            withTiming(-4.5, {
+              duration: 240,
+              easing: EASE_OUT,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0, {
+              duration: 240,
+              easing: EASE_IN_OUT,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0, {
+              duration: 260,
+              reduceMotion: ReduceMotion.System,
+            })
           ),
           -1,
           false
         )
       )
     );
+
+    scale.set(
+      withDelay(
+        delayMs,
+        withRepeat(
+          withSequence(
+            withTiming(1.14, {
+              duration: 240,
+              easing: EASE_OUT,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0.9, {
+              duration: 240,
+              easing: EASE_IN_OUT,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0.9, {
+              duration: 260,
+              reduceMotion: ReduceMotion.System,
+            })
+          ),
+          -1,
+          false
+        )
+      )
+    );
+
     opacity.set(
       withDelay(
         delayMs,
         withRepeat(
           withSequence(
-            withTiming(1, { duration: 280 }),
-            withTiming(0.35, { duration: 280 })
+            withTiming(1, {
+              duration: 240,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0.4, {
+              duration: 240,
+              reduceMotion: ReduceMotion.System,
+            }),
+            withTiming(0.4, {
+              duration: 260,
+              reduceMotion: ReduceMotion.System,
+            })
           ),
           -1,
           false
         )
       )
     );
-  }, [delayMs, opacity, reducedMotion, translateY]);
+
+    return () => {
+      cancelAnimation(translateY);
+      cancelAnimation(scale);
+      cancelAnimation(opacity);
+    };
+  }, [delayMs, opacity, reducedMotion, scale, translateY]);
 
   const dotStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.get() }],
+    transform: [{ translateY: translateY.get() }, { scale: scale.get() }],
     opacity: opacity.get(),
   }));
 
@@ -77,20 +139,24 @@ export function TypingIndicator({ visible, userName }: TypingIndicatorProps) {
 
   return (
     <Animated.View
-      entering={FadeIn.duration(180)}
-      exiting={FadeOut.duration(150)}
+      entering={ENTER_ANIM}
+      exiting={EXIT_ANIM}
       style={styles.container}
+      accessibilityRole="text"
+      accessibilityLabel={
+        userName ? `${userName} está escribiendo` : 'Escribiendo'
+      }
     >
-      <View style={styles.pill}>
+      <View style={[styles.dialogBubble, shadows.sm]}>
         <View style={styles.dotsRow}>
           <AnimatedDot delayMs={0} />
-          <AnimatedDot delayMs={130} />
-          <AnimatedDot delayMs={260} />
+          <AnimatedDot delayMs={150} />
+          <AnimatedDot delayMs={300} />
         </View>
-        <Text style={styles.label} numberOfLines={1}>
-          {userName ? `${userName} está escribiendo…` : 'Escribiendo…'}
-        </Text>
       </View>
+      <Text style={styles.caption} numberOfLines={1}>
+        {userName ? `${userName} está escribiendo…` : 'Escribiendo…'}
+      </Text>
     </Animated.View>
   );
 }
@@ -98,37 +164,40 @@ export function TypingIndicator({ visible, userName }: TypingIndicatorProps) {
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xxs,
+    paddingTop: 2,
+    paddingBottom: 6,
     alignItems: 'flex-start',
+    gap: 3,
   },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.surface,
+  dialogBubble: {
+    backgroundColor: colors.chatReceivedBg,
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 7,
-    borderRadius: radii.pill,
-    maxWidth: '88%',
+    borderColor: colors.chatReceivedBorder,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
     height: 12,
-    flexShrink: 0,
   },
   dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
     backgroundColor: colors.primary,
   },
-  label: {
+  caption: {
     ...typography.micro,
-    color: colors.inkSecondary,
-    flexShrink: 1,
+    fontSize: 10,
+    lineHeight: 13,
+    color: colors.inkMuted,
+    marginLeft: 4,
+    maxWidth: '80%',
   },
 });
